@@ -12,7 +12,7 @@ Two independent bugs in one function ([sut.h](sut.h)):
 | file | code lines | of which boilerplate | what it does |
 |---|---:|---:|---|
 | [lite_twobugs.c](lite_twobugs.c) | 53 | 32 | two origins (static strings), one counterexample printed |
-| [raw_twobugs.c](raw_twobugs.c) | 78 | 57 | two origins, every reported failure printed with its counterexample and blob |
+| [raw_twobugs.c](raw_twobugs.c) | 80 | 59 | two origins, every reported failure printed with its counterexample and blob |
 | [hc_twobugs.c](hc_twobugs.c) | 19 | 5 | two `HEGEL_ASSERT`s: each `file:line` is its own origin |
 
 Measured over 20 seeds (see [README.md](README.md)):
@@ -25,7 +25,7 @@ Measured over 20 seeds (see [README.md](README.md)):
 
 ## Origins are the bug identity
 
-The engine shrinks each origin as a separate bug. With one origin for both checks, a run that met A and B would treat them as one bug and shrink toward whichever is smaller, so A could never be reported while B exists. So even lite needs two origin strings.
+The engine shrinks each origin as a separate bug. (Since libhegel 0.52 each failure also carries a summary and a detail; in the two libhegel programs the origin doubles as both.) With one origin for both checks, a run that met A and B would treat them as one bug and shrink toward whichever is smaller, so A could never be reported while B exists. So even lite needs two origin strings.
 
 They must outlive `prop`, too: the engine reads the origin at `hegel_mark_complete`. The first version of `lite_twobugs.c` used a compound literal inside `prop`. gcc caught the dangling pointer (`-Wdangling-pointer`); without the warning, it would have been a silent use of dead stack memory.
 

@@ -8,8 +8,8 @@
 
 | file | code lines | of which boilerplate | what it does |
 |---|---:|---:|---|
-| [lite_misuse.c](lite_misuse.c) | 44 | 31 | "any non-OK draw ends the case", then prints the run's error |
-| [raw_misuse.c](raw_misuse.c) | 72 | 57 | the same pattern, with every other call checked |
+| [lite_misuse.c](lite_misuse.c) | 46 | 33 | "any non-OK draw ends the case", then prints the run's error |
+| [raw_misuse.c](raw_misuse.c) | 74 | 59 | the same pattern, with every other call checked |
 | [hc_misuse.c](hc_misuse.c) | 15 | 5 | the draw itself reports the bad bounds |
 
 Measured (see [README.md](README.md)), the same on all 20 seeds:

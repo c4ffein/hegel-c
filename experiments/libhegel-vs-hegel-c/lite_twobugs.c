@@ -51,10 +51,10 @@ int main (void)
     bool capture = false;
     char shown[128];
     const hegel_string_t * origin = NULL;
-    hegel_test_case_should_capture (ctx, tc, &capture);
+    hegel_test_case_wants_output (ctx, tc, &capture);
     uint32_t st = prop (ctx, tc, shown, &origin);
     if (capture && st == HEGEL_STATUS_INTERESTING) snprintf (last, sizeof last, "%s", shown);
-    hegel_mark_complete (ctx, tc, st, origin);
+    hegel_mark_complete (ctx, tc, st, origin, origin, origin);
     hegel_test_case_free (ctx, tc);
   }
   hegel_run_result_t * r;

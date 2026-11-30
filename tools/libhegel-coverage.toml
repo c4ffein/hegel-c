@@ -17,6 +17,11 @@
 # 2026-11-08: events, value draws, settings and profiles, repeat loops,
 # grammars and label_combine bound: 111 bound, 18 deliberate, 28 gap (the
 # pretty printer and multi-threaded generation).
+# 2026-11-30, libhegel 0.53.2 (233 declared): hegel_test_case_wants_output
+# replaces should_capture (bound); 76 new functions classified below, 6
+# deliberate (engine-kept failure output, the stderr callback, the error
+# message a callback sets), 70 gap (the Antithesis fault pause, time zones
+# and the new date / time values, their validators and formatters).
 
 [[group]]
 name = "settings getters"
@@ -68,3 +73,69 @@ functions = ["hegel_test_case_printer", "hegel_reflow_options_free", "hegel_refl
   "hegel_printer_options_new", "hegel_printer_options_set_max_width", "hegel_printer_reflow",
   "hegel_printer_resolve", "hegel_printer_shift_indent", "hegel_printer_text",
   "hegel_printer_value", "hegel_printer_value_result_free"]
+
+[[group]]
+name = "engine-kept failure output"
+status = "deliberate"
+why = "libhegel 0.52 keeps what a test case printed through the engine's printer and the detail passed to hegel_mark_complete; hegel-c's draw traces and notes are its own lines, kept per origin by its runner and printed with its report, and it passes a summary and a detail with every failure, so it never needs to ask whether the detail is wanted"
+functions = ["hegel_failure_output", "hegel_failure_diagnostic", "hegel_test_case_wants_detail"]
+
+[[group]]
+name = "stderr output callback"
+status = "deliberate"
+why = "the runner passes its own output callback (engine_output, which writes each line to stderr), so it needs neither the engine's nor the WebAssembly accessor for it"
+functions = ["hegel_output_stderr", "hegel_output_stderr_callback"]
+
+[[group]]
+name = "error message from a callback"
+status = "deliberate"
+why = "sets the message of a failing zone-source callback; hegel-c hands the engine no callback that reports errors this way (zone sources are not bound)"
+functions = ["hegel_context_set_error"]
+
+[[group]]
+name = "antithesis fault pause"
+status = "gap"
+why = "brackets a stateful invariant so no Antithesis fault lands inside it (libhegel 0.51.5); a no-op outside Antithesis, where hegel-c has not been run"
+functions = ["hegel_pause_faults", "hegel_unpause_faults"]
+
+[[group]]
+name = "date options, validators and formatters"
+status = "gap"
+why = "libhegel 0.53: weekday / month restrictions on date draws, argument checks without a draw, and the engine's text for date and time values; hegel_draw_date and friends pass NULL options and nanosecond precision and report a bad bound at the first draw"
+functions = ["hegel_date_options_new", "hegel_date_options_free",
+  "hegel_date_options_set_weekdays", "hegel_date_options_set_months",
+  "hegel_validate_date", "hegel_validate_time", "hegel_validate_datetime",
+  "hegel_validate_timestamp", "hegel_validate_offset", "hegel_validate_duration",
+  "hegel_format_date", "hegel_format_time", "hegel_format_datetime",
+  "hegel_format_timestamp", "hegel_format_offset", "hegel_format_duration",
+  "hegel_format_span", "hegel_format_zoned_datetime"]
+
+[[group]]
+name = "timestamps, offsets, durations, spans"
+status = "gap"
+why = "libhegel 0.53 value draws hegel-c has no C type for yet"
+functions = ["hegel_generate_timestamp", "hegel_generate_offset", "hegel_generate_duration",
+  "hegel_generate_span", "hegel_span_spec_new", "hegel_span_spec_free",
+  "hegel_span_spec_set_sign", "hegel_span_spec_set_unit_bounds", "hegel_span_spec_validate"]
+
+[[group]]
+name = "time zones"
+status = "gap"
+why = "libhegel 0.53: the bundled IANA database, zone names and zoned datetimes as draws, zone queries, and zone sources (which take callbacks, so fork mode needs a design)"
+functions = ["hegel_tzdb_version", "hegel_generate_timezone", "hegel_generate_zoned_datetime",
+  "hegel_generate_zoned_datetime_for_zone", "hegel_set_default_zone_source",
+  "hegel_timezone_info", "hegel_timezone_info_in", "hegel_timezone_offset_at",
+  "hegel_timezone_offset_at_in", "hegel_timezone_resolve", "hegel_timezone_resolve_in",
+  "hegel_timezone_spec_new", "hegel_timezone_spec_free", "hegel_timezone_spec_set_legacy",
+  "hegel_timezone_spec_set_links", "hegel_timezone_spec_set_names",
+  "hegel_timezone_spec_set_opaque", "hegel_timezone_spec_set_source",
+  "hegel_timezone_spec_set_unknown", "hegel_timezone_spec_validate",
+  "hegel_zone_source_new", "hegel_zone_source_bundled", "hegel_zone_source_free",
+  "hegel_zone_source_add_link", "hegel_zone_source_add_oracle", "hegel_zone_source_add_tzif",
+  "hegel_zone_source_add_zone", "hegel_zone_source_declare", "hegel_zone_source_name",
+  "hegel_zone_source_name_count", "hegel_zone_source_set_loader",
+  "hegel_zone_source_set_version", "hegel_zone_source_version",
+  "hegel_zoned_spec_new", "hegel_zoned_spec_free", "hegel_zoned_spec_set_ambiguous",
+  "hegel_zoned_spec_set_civil_bounds", "hegel_zoned_spec_set_imaginary",
+  "hegel_zoned_spec_set_instant_bounds", "hegel_zoned_spec_set_precision",
+  "hegel_zoned_spec_validate"]

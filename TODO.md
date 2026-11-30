@@ -9,22 +9,24 @@
 - **First tag (v0.1.0), which c4ffein/bugs waits for**: every hegel-c pin is
   a witness there with `ref = "pending"`; with a tag, its PLAN Phase 5 can
   run them on each new upstream release. Ready: the pending work is
-  committed, `make test` and CI are green (8a3ddbe), the libhegel 0.51.1
-  bump is done and the submodule is on its tag, and every Scotch and Linux
-  pin was re-run on it (2026-11-13, runs `2026-11-13-*-pins-libhegel-0-51`,
-  all as expected). Left: tag, say so in the README, and point the
-  witnesses at the tag in c4ffein/bugs.
+  committed, `make test` and CI are green (e101e84). The libhegel 0.53.2
+  bump (2026-11-30, with 0.51.2 folded in) is in the working tree, not
+  committed: the submodule is on its tag, the suites are green, and every
+  Scotch and Linux pin was re-run on it (runs
+  `2026-11-30-*-pins-libhegel-0-53-2`). Left: commit the bump, tag, say so
+  in the README, and point the witnesses at the tag in c4ffein/bugs.
+- **The `maple_prealloc` pin misses its bug about one run in six.** Unseeded,
+  its buggy state was green once in `make test-pins` on 0.51.2 and red on
+  the retry; on `HEGEL_SEED` 1-6 it is red on five and green on seed 2,
+  identically on 0.51.1, 0.51.2 and 0.53.2 (2026-11-30, where the full
+  run missed it again; all six were red on 0.50.0). Give the
+  test more cases or a wider budget until six seeds in a row are red, as
+  was done for the flaky Scotch witness (run `2026-10-30-scotch-pins`).
 - **Follow-ups of the 2026-11-12 series** (bool + `hegel_draw_url_alloc`,
   per-case timeout, graph bench row) **and of the libhegel 0.51.1 bump**:
   - Commit `5b87b45` is the per-case timeout but carries the message of
     `6c6dd6c` ("hegel_draw_url_alloc: ..."). It is pushed: rewording it
     rewrites main. Decide, or leave it and let this line be the record.
-  - `experiments/libhegel-vs-hegel-c`: the "3 graph / hegel-c
-    nofork+ISOLATED" row is in `run.sh`, not in the Results block of its
-    README nor in `docs/libhegel-vs-hegel-c.md`. Rerun
-    (`make -C experiments/libhegel-vs-hegel-c run`), paste, and say in the
-    "Fork mode time" paragraph what the row shows (2026-11-12, on 0.50.0:
-    484 ms, against 2005 fork and 81 nofork).
   - `tests/selftest/test_timeout_hang` cannot pass under
     `HEGEL_C_FORK=clean`: it prints `shrunk: -1 8`, because the re-executed
     child does not share the test's mmap. The timeout itself fires there.
@@ -53,25 +55,27 @@
     a clone can't be handed to another process. Nofork could use it as is.
   - *Pretty printer* (25 functions): the engine's counterexample printer;
     hegel-c prints its own report, so low priority.
-  Follow-ups from that work:
-  - `HEGEL_STATISTICS=1` prints the engine's statistics although the runner
-    sets verbosity QUIET, which libhegel 0.50.0's header says prints nothing:
-    an upstream question (header or behaviour?). Its "no events were
-    recorded" message names the Rust API (`tc.event(..)`).
-  - `derandomize` with the database off seeds every run of a binary from the
-    same empty key, so they all see the same input sequence (the `ci`
-    profile too). Setting the `<binary>#<run>` key even with the database
-    off would give each run its own stable seed; not done, since it changes
-    default CI behaviour.
-  - A passing repeat loop runs until the choice budget overruns (often
-    ~400k iterations), which trips TooSlow in fork mode. A built-in cap would
-    depart from the engine and hegel-rust; decide whether to offer one.
-  - ~~URLs from `hegel_draw_url` have no length bound (631 characters seen
-    in 2000 draws), and the caller-buffer contract truncates silently~~:
-    `hegel_draw_url_alloc` returns the whole URL, case-owned like
-    `hegel_draw_grammar`. Left: the same for text, regex, email and domain
-    if a harness needs it (their lengths are bounded, so a buffer can be
-    sized).
+  - *New in libhegel 0.51.5 to 0.53 (classified 2026-11-30, 70 functions):* time
+    zones (zone names, zoned datetimes, zone queries, zone sources),
+    timestamps, UTC offsets, durations and calendar spans as draws, weekday
+    / month restrictions on date draws, a precision for time draws (we pass
+    nanoseconds), validators and formatters for all of them, and the
+    Antithesis fault pause. Zone sources take callbacks, so fork mode needs
+    a design; the rest are plain value draws like `hegel_draw_date`.
+- **A span label's value changes what libhegel generates** (found
+  2026-11-30 by the `experiments/libhegel-vs-hegel-c` re-run on 0.53.2,
+  its README has the measurements). `hegel.h` says labels have no meaning
+  beyond identity, but `try_span_mutation` (`native/test_runner.rs`) picks
+  a span group by random index into a hash map keyed by label, so renaming
+  a label changes the cases a seed generates (tree pair, seed 11: first
+  failure at case 16 or 22). Present since at least 0.50.0. A 10-line
+  change (groups in order of first appearance) removes it. The fix, a
+  regression test, a release note, `ISSUE.md` (with a standalone C
+  reproducer) and `PR.md` are uncommitted on branch
+  `span-mutation-label-order` of the fork, in the worktree
+  `../hegel-fork-c4ffein.span-mutation-label-order` (on upstream main,
+  libhegel 0.53.2). Left: open the issue and the PR, and add the bug to
+  c4ffein/bugs.
 - **Imperative helpers (2026-10-30).** Main is plain generators now (the
   schema layer moved to `experiments/`, see its README). What the
   harnesses read while deciding would have used:

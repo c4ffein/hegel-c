@@ -40,14 +40,15 @@ int main (void)
   CHECK (hegel_settings_set_database, ctx, s, &STR (""));
 
   hegel_run_t * run;
-  CHECK (hegel_run_start, ctx, s, NULL, NULL, &run);
+  CHECK (hegel_run_start, ctx, s, hegel_output_stderr, NULL, &run);
   for (;;) {
     hegel_test_case_t * tc;
     CHECK (hegel_next_test_case, ctx, run, &tc);
     if (!tc) break;
     const char * origin = NULL;
     uint32_t st = prop (ctx, tc, false, &origin);
-    CHECK (hegel_mark_complete, ctx, tc, st, origin ? &STR (origin) : NULL);
+    const hegel_string_t * why = origin ? &STR (origin) : NULL;
+    CHECK (hegel_mark_complete, ctx, tc, st, why, why, why);
     CHECK (hegel_test_case_free, ctx, tc);
   }
 
@@ -75,7 +76,8 @@ int main (void)
       const char * o = NULL;
       CHECK (hegel_test_case_from_blob, ctx, s, *blob, NULL, NULL, &tc);
       uint32_t st = prop (ctx, tc, true, &o);
-      CHECK (hegel_mark_complete, ctx, tc, st, o ? &STR (o) : NULL);
+      const hegel_string_t * why = o ? &STR (o) : NULL;
+      CHECK (hegel_mark_complete, ctx, tc, st, why, why, why);
       CHECK (hegel_test_case_free, ctx, tc);
       printf ("blob: %.*s\n", (int) blob->len, blob->data);
     }

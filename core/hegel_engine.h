@@ -5,7 +5,7 @@
 /*
 ** dlopen binding to libhegel — the official C ABI of Hegel's native
 ** in-process engine (the `hegeltest-c` crate in the hegeldev/hegel
-** monorepo, header `hegel.h`; verified against libhegel 0.51.1).
+** monorepo, header `hegel.h`; verified against libhegel 0.53.2).
 **
 ** We bind at runtime via dlopen/dlsym rather than linking -lhegel,
 ** for two reasons:
@@ -111,6 +111,9 @@ typedef struct { hg_date date; hg_time time; }                                  
 #define HG_RUN_ERROR_USAGE            5
 #define HG_RUN_ERROR_INTERNAL         6
 
+/* hegel_precision_t */
+#define HG_PRECISION_NANOSECONDS 0
+
 /* HEGEL_STATE_MACHINE_DONE */
 #define HG_SM_DONE INT64_MIN
 
@@ -144,8 +147,15 @@ typedef struct {
   int (*run_free)         (hg_context *, hg_run *);
 
   int (*test_case_free)           (hg_context *, hg_tc *);
-  int (*test_case_should_capture) (hg_context *, const hg_tc *, bool * out);
-  int (*mark_complete)            (hg_context *, hg_tc *, uint32_t status, const hg_str * origin);
+  /* libhegel >= 0.52: does the engine use what this case prints (a case
+  ** stamped for capture does, even in a quiet run)?  Replaces
+  ** hegel_test_case_should_capture. */
+  int (*test_case_wants_output)   (hg_context *, const hg_tc *, bool * out);
+  /* libhegel >= 0.52: a failing case passes its origin, a one-line
+  ** summary (no newline) and the whole diagnostic; all NULL otherwise.
+  ** A rejected call completes nothing. */
+  int (*mark_complete)            (hg_context *, hg_tc *, uint32_t status, const hg_str * origin,
+                                   const hg_str * summary, const hg_str * detail);
 
   int (*start_span) (hg_context *, hg_tc *, uint64_t label);
   int (*stop_span)  (hg_context *, hg_tc *, bool discard);
@@ -215,10 +225,15 @@ typedef struct {
 
   /* Value generators: dates, times, uuids, IP addresses (libhegel 0.50)
   ** and the email / url / domain string generators. */
-  int (*generate_date)     (hg_context *, hg_tc *, hg_date min, hg_date max, hg_date * out);
-  int (*generate_time)     (hg_context *, hg_tc *, hg_time min, hg_time max, hg_time * out);
+  /* libhegel >= 0.53: dates take an options handle (NULL = every day),
+  ** times and datetimes a precision (HG_PRECISION_NANOSECONDS = the
+  ** values drawn before 0.53). */
+  int (*generate_date)     (hg_context *, hg_tc *, hg_date min, hg_date max,
+                            const void * options, hg_date * out);
+  int (*generate_time)     (hg_context *, hg_tc *, hg_time min, hg_time max, uint32_t precision,
+                            hg_time * out);
   int (*generate_datetime) (hg_context *, hg_tc *, hg_datetime min, hg_datetime max,
-                            hg_datetime * out);
+                            uint32_t precision, hg_datetime * out);
   int (*generate_uuid)     (hg_context *, hg_tc *, uint8_t version, bool has_version,
                             uint8_t * out16);
   int (*generate_ipv4)     (hg_context *, hg_tc *, uint8_t * out4);

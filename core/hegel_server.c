@@ -452,14 +452,14 @@ static uint8_t serve_value_op (hegel_case_srv * c, uint8_t op, rd * r, hegel_buf
     case HEGEL_OP_DRAW_DATE: {
       hg_date min = rd_date (r), max = rd_date (r), v = { 0, 0, 0 };
       if (r->bad) return HEGEL_RESP_OK;   /* reported as truncated by the caller */
-      rc = e->generate_date (x, t, min, max, &v);
+      rc = e->generate_date (x, t, min, max, NULL, &v);
       if ((st = eng_status (c, rc, "date draw", resp)) == HEGEL_RESP_OK) put_date (resp, v);
       return st;
     }
     case HEGEL_OP_DRAW_TIME: {
       hg_time min = rd_time (r), max = rd_time (r), v = { 0, 0, 0, 0 };
       if (r->bad) return HEGEL_RESP_OK;
-      rc = e->generate_time (x, t, min, max, &v);
+      rc = e->generate_time (x, t, min, max, HG_PRECISION_NANOSECONDS, &v);
       if ((st = eng_status (c, rc, "time draw", resp)) == HEGEL_RESP_OK) put_time (resp, v);
       return st;
     }
@@ -470,7 +470,7 @@ static uint8_t serve_value_op (hegel_case_srv * c, uint8_t op, rd * r, hegel_buf
       max.date = rd_date (r);
       max.time = rd_time (r);
       if (r->bad) return HEGEL_RESP_OK;
-      rc = e->generate_datetime (x, t, min, max, &v);
+      rc = e->generate_datetime (x, t, min, max, HG_PRECISION_NANOSECONDS, &v);
       if ((st = eng_status (c, rc, "datetime draw", resp)) == HEGEL_RESP_OK) {
         put_date (resp, v.date);
         put_time (resp, v.time);

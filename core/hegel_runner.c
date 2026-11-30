@@ -16,11 +16,15 @@
 **   HEGEL_ISOLATED blocks).
 **
 ** Failure output follows the engine's capture contract: only test cases
-** the engine stamps (hegel_test_case_should_capture) record their notes
-** and draw traces; a stamped case that fails stores its lines under its
-** origin, and the report prints, for each failure the run surfaced, the
-** lines of the last stamped execution with that origin (the final
-** replay of the minimal example).
+** whose output the engine wants (hegel_test_case_wants_output: the ones
+** it stamps for capture) record their notes and draw traces; such a case
+** that fails stores its lines under its origin, and the report prints,
+** for each failure the run surfaced, the lines of the last such
+** execution with that origin (the final replay of the minimal example;
+** the engine guarantees the failure it reports is that execution).
+** Since libhegel 0.52 the engine can keep a case's output itself
+** (hegel_failure_output), but only what goes through its printer; our
+** lines are our own, so we keep them here.
 */
 
 #include "hegel_internal.h"
@@ -501,6 +505,57 @@ static int report (const hg_engine * e, const hg_result * result, uint64_t run_i
   return 1;
 }
 
+/* The engine takes strings as UTF-8 and rejects the call otherwise; a
+** message can carry any byte the test formatted into it. */
+static void utf8_clean (char * s)
+{
+  unsigned char * p = (unsigned char *) s;
+  while (*p) {
+    int n = *p < 0x80 ? 1 : (*p >= 0xC2 && *p <= 0xDF) ? 2 : (*p >= 0xE0 && *p <= 0xEF) ? 3
+          : (*p >= 0xF0 && *p <= 0xF4) ? 4 : 0;
+    int ok = n > 0;
+    for (int i = 1; ok && i < n; i++) ok = (p[i] & 0xC0) == 0x80;
+    if (ok && n == 3) ok = !(p[0] == 0xE0 && p[1] < 0xA0) && !(p[0] == 0xED && p[1] > 0x9F);
+    if (ok && n == 4) ok = !(p[0] == 0xF0 && p[1] < 0x90) && !(p[0] == 0xF4 && p[1] > 0x8F);
+    if (ok) {
+      p += n;
+    } else {
+      *p++ = '?';
+    }
+  }
+}
+
+/* What the engine requires of a failure's origin: UTF-8, not empty.
+** Done before the origin keys the captured lines, so the origin the
+** engine hands back in its report is the one they were stored under.
+** The message stays as the test wrote it, for our report. */
+static void clean_failure (hegel_outcome * out)
+{
+  utf8_clean (out->origin);
+  if (!out->origin[0]) snprintf (out->origin, sizeof out->origin, "failure");
+  if (!out->msg[0]) snprintf (out->msg, sizeof out->msg, "%s", out->origin);
+}
+
+/* Hand a finished case to the engine.  A failure goes with its origin
+** (which bug), a one-line summary and the whole message: libhegel 0.52
+** requires the last two for the cases whose output it wants, and
+** accepts them for the others.  We print our own report, so the engine
+** shows them only in its verbose and debug output. */
+static int complete_case (const hg_engine * e, hg_tc * htc, const hegel_outcome * out)
+{
+  if (out->status != HG_STATUS_INTERESTING)
+    return e->mark_complete (e->ctx, htc, (uint32_t) out->status, NULL, NULL, NULL);
+
+  char summary[sizeof out->msg], detail[sizeof out->msg];
+  snprintf (detail, sizeof detail, "%s", out->msg);
+  utf8_clean (detail);
+  size_t first = strcspn (detail, "\r\n");
+  snprintf (summary, sizeof summary, "%.*s", (int) first, detail);
+  if (!summary[0]) snprintf (summary, sizeof summary, "%s", "test case failed");
+  hg_str o = HG_STR_Z (out->origin), sm = HG_STR_Z (summary), d = HG_STR_Z (detail);
+  return e->mark_complete (e->ctx, htc, (uint32_t) out->status, &o, &sm, &d);
+}
+
 static int run_property_inner (void (*test_fn)(hegel_testcase *),
                                const hegel_run_options * o, int use_fork, uint64_t run_index,
                                const char * blob, size_t blob_len);
@@ -813,7 +868,7 @@ static int run_property_inner (void (*test_fn)(hegel_testcase *),
     if (!htc) break;
 
     bool capture = false;
-    e->test_case_should_capture (x, htc, &capture);
+    e->test_case_wants_output (x, htc, &capture);
     hegel_case_srv * srv = hegel__srv_case_new (e, htc, capture);
 
     hegel_outcome out;
@@ -833,14 +888,18 @@ static int run_property_inner (void (*test_fn)(hegel_testcase *),
     ** the report shows only the one the engine settled on. */
     if (merge_origins && out.status == HG_STATUS_INTERESTING)
       snprintf (out.origin, sizeof out.origin, "%s", "any failure (HEGEL_C_MERGE_ORIGINS)");
+    if (out.status == HG_STATUS_INTERESTING) clean_failure (&out);
     if (capture && out.status == HG_STATUS_INTERESTING)
       capture_store (out.origin, out.msg, hegel__srv_take_lines (srv));
     hegel__srv_case_free (srv);
 
-    hg_str origin = HG_STR_Z (out.origin);
-    e->mark_complete (x, htc, (uint32_t) out.status,
-                      out.status == HG_STATUS_INTERESTING ? &origin : NULL);
+    int marked = complete_case (e, htc, &out);
     e->test_case_free (x, htc);
+    if (marked != HG_OK) {
+      fprintf (stderr, "hegel-c: hegel_mark_complete failed: %s\n", hg_last_error (e));
+      rc = 1;
+      break;
+    }
 
     if (out.health) {
       fprintf (stderr, "Health check failure: %s\n", out.msg);

@@ -41,6 +41,60 @@ prints the table below, replays a blob each way and runs a leak check;
 
 ## Setup of the measured run (2026-11-06)
 
+**Re-run on 2026-11-30 on libhegel 0.53.2**: every number in this file and
+in the pair write-ups is that run. Engine: `build/libhegel-0.53.2-source.so`
+(built from the `deps/hegel` submodule at `libhegel/0.53.2`, sha256
+`cfc81b77…e362ee1`); hegel-c: commit e101e84 plus the then-uncommitted
+port to 0.53.2; `include/hegel.h` is 0.53.2's header; same machine, gcc
+14.2, 20 seeds. The programs changed with the ABI:
+
+- libhegel 0.52 replaced `hegel_test_case_should_capture` with
+  `hegel_test_case_wants_output` (lite: a rename);
+- `hegel_mark_complete` takes a summary and a detail after the origin, and
+  rejects a failure without an origin. Careful passes its origin three
+  times, as upstream's `examples/failing.c` now does (+2 lines a file).
+  Lite passed NULL before; it now needs a string (+2 lines a file, none in
+  lite_twobugs.c, which already had two);
+- a NULL output callback now means "print nothing", so careful passes
+  `hegel_output_stderr` to `hegel_run_start`, as upstream's examples do.
+
+What moved against the 0.50.0 run, and why (each traced by running
+instrumented copies of `lite_tree.c` and `lite_graph.c` on every release
+from 0.50.0 to 0.53.2, 20 seeds each; the numbers are per run, shrink phase
+only, means over the seeds):
+
+| libhegel | tree: executions | tree: nodes built | nodes / execution | graph: executions |
+|---|---:|---:|---:|---:|
+| 0.50.0 to 0.51.3 | 2016 | 43360 | 21.5 | 2385 |
+| 0.51.4 to 0.53.1 | 2405 | 70392 | 29.3 | 2385 |
+| 0.53.2 | 1219 | 65709 | 53.9 | 1430 |
+
+- **Fewer executions (both pairs): libhegel 0.53.2.** Its mutation shrink
+  pass drops a candidate once five of its random continuations in a row
+  run out of data, skipping the candidate's remaining continuations and
+  its follow-up probes (upstream commit `7144f16eb`). Overruns per tree
+  run went from 2026 to 841; the counterexamples and blobs are unchanged.
+- **A different tree blob, and more work per tree run: libhegel 0.51.4**
+  (`44b6c91b3`, "Shrink recursive values past their abandoned attempts").
+  `hegel_recursion_finish` now records its accept / regenerate verdict as
+  a boolean choice, so the choice sequence of every recursive value
+  changed, and the shrinker can flip that choice: executions that build
+  the tree more than once went from 125 to 268 a run, and the nodes built
+  while shrinking from 43k to 70k. The graph pair, which has no recursion,
+  did not move.
+- **"A tree execution costs twice as much"** is those two together: 0.51.4
+  added 62% more node-building, then 0.53.2 removed half of the
+  executions, the cheap ones (an overrun stops early), leaving the total
+  about where it was (-7%). Per execution that is 21.5 -> 53.9 nodes, and
+  every node is 4 or 5 engine calls, each a pipe round trip in fork mode:
+  hegel-c fork on seeds 1-6 takes 3.8 ms a case on 0.53.1 and 6.0 on
+  0.53.2, for 56 s and 45 s in total. So 0.53.2 made the tree pair faster
+  in every mode; only the per-case figure rose.
+- On one seed of the tree pair lite no longer runs as many executions as
+  the others: a libhegel bug, see "Exploration is identical" below.
+
+The notes below describe the first run.
+
 **Re-run on 2026-11-08** with the `lite_*` files added: the tables under "Results" and "Lines" are that run, on the same engine file, with hegel-c's working tree of that day (generator helpers, multiple-failure reporting and the new libhegel coverage included). The notes below describe the first run; nothing they say changed.
 
 - Engine: libhegel 0.50.0, `libhegel-linux-amd64.so`, sha256
@@ -106,29 +160,30 @@ env var for `hegel_run_start_blob`).
 ```
 pair       side                       env    exits       execs med    [range] ms   rep  counterexample (seed 1)
 ------------------------------------------------------------------------------------------------------------------------
-1 minimal  libhegel lite                     20x1        39           [38-42] 5    1    FAILED: n = 5
+1 minimal  libhegel lite                     20x1        39           [38-42] 4    1    FAILED: n = 5
 1 minimal  libhegel                          20x1        40           [39-43] 5    1    n = 5
-1 minimal  hegel-c fork                      20x1        39           [38-42] 22   1    Draw 1: 5
-1 minimal  hegel-c nofork                    20x1        39           [38-42] 4    1    Draw 1: 5
+1 minimal  hegel-c fork                      20x1        39           [38-42] 23   1    Draw 1: 5
+1 minimal  hegel-c nofork                    20x1        39           [38-42] 5    1    Draw 1: 5
 2 crash    libhegel lite (own fork)          20x1        58           [49-63] 17   1    FAILED: id = 42
-2 crash    libhegel                          20x139      2            [2-5]  3    0    (none: Segmentation fault)
-2 crash    libhegel + own fork               20x1        59           [50-64] 19   1    id = 42
+2 crash    libhegel                          20x139      2            [2-5]  2    0    (none: Segmentation fault)
+2 crash    libhegel + own fork               20x1        59           [50-64] 17   1    id = 42
 2 crash    hegel-c fork                      20x1        58           [49-63] 31   1    Draw 1: 42
 2 crash    hegel-c nofork                    20x139      2            [2-5]  3    0    (none: Segmentation fault)
-2 crash    hegel-c nofork+ISOLATED           20x1        58           [49-63] 19   1    Draw 1: 42
-3 graph    libhegel lite                     20x1        2388         [2348-2490] 74   1    FAILED: graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
-3 graph    libhegel                          20x1        2389         [2349-2491] 74   1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
-3 graph    hegel-c fork                      20x1        2388         [2348-2490] 1850 1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
-3 graph    hegel-c nofork                    20x1        2388         [2348-2490] 76   1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
-4 tree     libhegel lite                     20x1        1992         [1769-2527] 90   1    FAILED: expr = (0 - 1)
-4 tree     libhegel                          20x1        1993         [1770-2528] 98   1    expr = (0 - 1)
-4 tree     hegel-c fork                      20x1        1992         [1769-2527] 3856 1    expr = (0 - 1)
-4 tree     hegel-c nofork                    20x1        1992         [1769-2527] 143  1    expr = (0 - 1)
-5 twobugs  libhegel lite                     20x1        54           [48-113] 6    1    FAILED: lo = -1, hi = 0, midpoint = 0
-5 twobugs  libhegel                          20x1        55           [49-114] 6    1    lo = -1, hi = 0, midpoint = 0
-5 twobugs  hegel-c fork                      20x1        54           [48-113] 33   1    lo = -1, hi = 0, midpoint = 0
-5 twobugs  libhegel lite              multi  20x1        137          [119-607] 9    1    FAILED: lo = -1, hi = 0, midpoint = 0
-5 twobugs  libhegel                   multi  20x1        139          [121-609] 9    2    lo = -2147483648, hi = -1, midpoint = 1073741823 ; lo = -1, hi = 0, mi
+2 crash    hegel-c nofork+ISOLATED           20x1        58           [49-63] 18   1    Draw 1: 42
+3 graph    libhegel lite                     20x1        1434         [1337-1745] 51   1    FAILED: graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
+3 graph    libhegel                          20x1        1435         [1338-1746] 47   1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
+3 graph    hegel-c fork                      20x1        1434         [1337-1745] 1202 1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
+3 graph    hegel-c nofork                    20x1        1434         [1337-1745] 53   1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
+3 graph    hegel-c nofork+ISOLATED           20x1        1434         [1337-1745] 321  1    graph: nvert=1 nedge=2 edges=[(0,0) (0,0)]
+4 tree     libhegel lite                     20x1        1225         [645-1707] 102  1    FAILED: expr = (0 - 1)
+4 tree     libhegel                          20x1        1295         [646-1708] 125  1    expr = (0 - 1)
+4 tree     hegel-c fork                      20x1        1294         [645-1707] 6819 1    expr = (0 - 1)
+4 tree     hegel-c nofork                    20x1        1294         [645-1707] 137  1    expr = (0 - 1)
+5 twobugs  libhegel lite                     20x1        54           [48-113] 5    1    FAILED: lo = -1, hi = 0, midpoint = 0
+5 twobugs  libhegel                          20x1        55           [49-114] 5    1    lo = -1, hi = 0, midpoint = 0
+5 twobugs  hegel-c fork                      20x1        54           [48-113] 29   1    lo = -1, hi = 0, midpoint = 0
+5 twobugs  libhegel lite              multi  20x1        137          [119-607] 8    1    FAILED: lo = -1, hi = 0, midpoint = 0
+5 twobugs  libhegel                   multi  20x1        139          [121-609] 8    2    lo = -2147483648, hi = -1, midpoint = 1073741823 ; lo = -1, hi = 0, mi
 5 twobugs  hegel-c fork               multi  20x1        137          [119-607] 74   2    lo = -2147483648, hi = -1, midpoint = 1073741823 ; lo = -1, hi = 0, mi
 6 misuse   libhegel lite                     20x1        1            [1-1]  3    0    run error: FailedHealthCheck: LargeInitialTestCase — the smallest na
 6 misuse   libhegel                          20x1        1            [1-1]  3    0    run error: FailedHealthCheck: LargeInitialTestCase — the smallest na
@@ -137,16 +192,35 @@ pair       side                       env    exits       execs med    [range] ms
 
 `multi` = `HEGEL_REPORT_MULTIPLE_FAILURES=1`. `rep` = failures reported.
 
-Per execution (ms / execs, medians): graph 0.032 raw, 0.036 hegel-c
-nofork, 0.76 hegel-c fork; tree 0.045 raw, 0.055 nofork, 1.82 fork.
+Per execution (ms / execs, medians): graph 0.033 raw, 0.037 hegel-c
+nofork, 0.22 nofork + `HEGEL_ISOLATED`, 0.84 hegel-c fork; tree 0.097 raw,
+0.106 nofork, 5.27 fork.
 
-**Exploration is identical.** On every one of the 20 seeds of pairs 2-5,
+**Exploration is identical.** On every one of the 20 seeds of pairs 1-5,
 the raw program ran exactly one body execution more than hegel-c (its
 blob replay for display; hegel-c prints from the engine's own stamped
-final replay), and hegel-c fork and nofork ran the same count. The
+final replay), and hegel-c fork and nofork ran the same count. Lite ran
+exactly as many as hegel-c on every seed of every pair but one: on seed 11
+of the tree pair it ran 919 against 1640, and reached the same
+counterexample. The cause is the value of its span label, through a
+libhegel bug. `hegel.h` says labels "have no meaning beyond identity", but
+the generation phase's span mutation (`try_span_mutation` in
+`native/test_runner.rs`) groups spans in a hash map keyed by label and
+picks a group by random index into the map's iteration order, which
+depends on the labels' hash values. A different label therefore mutates
+different spans, and the run generates different test cases: on seed 11
+the first failure is case 16 with label 1 and case 22 with label 7 or
+with hegel-c's hashed label, and shrinking starts from a different tree.
+It needs a generation phase long enough for mutation to matter, which
+among these 20 seeds only seed 11 has (the others fail within 5 cases).
+The code is the same in 0.50.0; there the counts happened to match.
+Checked with a 0.53.2 build that orders the groups by first appearance
+instead: six label values (1, 2, 7, 12345 and two 64-bit constants) then
+give the same count on all 20 seeds (1045 on seed 11), against two
+different counts on the released engine. The
 reproduce blobs are byte-identical between the two sides (pair 3:
 `AXic42AAAi5GIMHIyAhhQPkMGHwGAActAEY=`, pair 4:
-`AXicY2dgYGBkYGRk4GIEsYAEmMEAYzACAAN1ADA=` on all seeds), including
+`AXic42BgYGBkYGRk4GIEsYAEmMEAYwBFAAP6ADI=` on all seeds), including
 pair 4, where the raw side runs the recursion protocol by hand and
 hegel-c runs `hegel_draw_recursive`. hegel-c changes nothing about what
 is generated or how it shrinks; every difference below is in the code
@@ -160,39 +234,40 @@ care (below).
 
 ```
 file                lines  boilerplate   property   chars
-lite_minimal.c         43           31         12    1265
-raw_minimal.c          71           56         15    1990
+lite_minimal.c         45           33         12    1378
+raw_minimal.c          73           58         15    2077
 hc_minimal.c           14            5          9     228
-lite_crash.c           49           31         18    1403
-raw_crash.c            71           56         15    1990
-raw_crash_fork.c       86           68         18    2291
+lite_crash.c           51           33         18    1516
+raw_crash.c            73           58         15    2077
+raw_crash_fork.c       88           70         18    2378
 hc_crash.c             14            5          9     232
 hc_crash_iso.c         16            5         11     259
-lite_graph.c           66           31         35    1922
-raw_graph.c           106           61         45    3183
+lite_graph.c           68           33         35    2035
+raw_graph.c           108           63         45    3270
 hc_graph.c             38            5         33     920
-lite_tree.c            80           30         50    2354
-raw_tree.c            136           74         62    3795
+hc_graph_iso.c         40            5         35     947
+lite_tree.c            82           32         50    2467
+raw_tree.c            138           76         62    3882
 hc_tree.c              35            5         30     703
-lite_twobugs.c         53           32         21    1706
-raw_twobugs.c          78           57         21    2264
+lite_twobugs.c         53           32         21    1718
+raw_twobugs.c          80           59         21    2351
 hc_twobugs.c           19            5         14     422
-lite_misuse.c          44           31         13    1332
-raw_misuse.c           72           57         15    2060
+lite_misuse.c          46           33         13    1445
+raw_misuse.c           74           59         15    2147
 hc_misuse.c            15            5         10     261
-lite_replay.c          48           34         14    1501
-raw_replay.c           78           63         15    2254
+lite_replay.c          50           36         14    1614
+raw_replay.c           80           65         15    2356
 raw_check.h            18            0         18     440
 ```
 
-Of each raw file's boilerplate, ~54 lines are the same `main` (context,
+Of each raw file's boilerplate, ~56 lines are the same `main` (context,
 settings, run loop, `mark_complete`, result and failure reading, blob
 replay for display, five frees). A user with several tests would move it
 into a harness once (≈ 60 lines, with a property callback and an origin
 out-parameter, as here); per test that leaves the "property" column plus
 the error-code plumbing woven into the generators: minimal 15 vs 9
-property lines, graph 45 vs 33, tree 62 vs 30 (whole files: 3.5x the
-characters for graph, 5.4x for tree).
+property lines, graph 45 vs 33, tree 62 vs 30 (whole files: 3.6x the
+characters for graph, 5.5x for tree).
 
 ## What the user sees (seed 1, trimmed)
 
@@ -306,11 +381,11 @@ Where hegel-c adds value (measured here):
   with ~15 lines of fork/waitpid, but has no channel for asserts, notes
   or assume from inside the child.
 - **Code volume**, against two libhegel baselines. Against the shortest
-  correct libhegel program (lite), hegel-c is 1.7x (graph) to 3.5x
-  (crash) fewer lines: the lite run loop is about 30 lines, the same in
+  correct libhegel program (lite), hegel-c is 1.8x (graph) to 3.6x
+  (crash) fewer lines: the lite run loop is about 32 lines, the same in
   every file, and the generators keep their error-code checks (every
   engine call can end the case). Against the careful program, it is
-  2.8x (graph) to 5.1x (minimal) fewer lines and 3.5x to 8.7x fewer
+  2.8x (graph) to 5.2x (minimal) fewer lines and 3.6x to 9.1x fewer
   characters. After factoring a run loop into a harness, the libhegel
   property code is still 1.1x (graph, lite) to 2.1x (tree, careful) the
   lines: error-code propagation and memory release.
@@ -341,12 +416,15 @@ Where it adds little:
 
 What hegel-c costs or hides:
 
-- **Fork mode time**: 24x (graph) to 41x (tree) the raw wall time,
-  0.76 / 1.82 ms per case against 0.03 / 0.05 ms; the per-case cost
+- **Fork mode time**: 26x (graph) to 55x (tree) the raw wall time,
+  0.84 / 5.27 ms per case against 0.03 / 0.10 ms; the per-case cost
   grows with the number of engine calls (every draw is a pipe round
-  trip). Nofork costs 1.1-1.2x raw — and loses crash isolation unless
+  trip). Nofork costs 1.1x raw — and loses crash isolation unless
   the code under test is in `HEGEL_ISOLATED`, which costs about what a
-  hand-rolled fork does (18 ms vs 18 ms on pair 2).
+  hand-rolled fork does (18 ms vs 17 ms on pair 2). On the graph pair,
+  whose generator makes ~100 engine calls a case, nofork +
+  `HEGEL_ISOLATED` takes 321 ms: 6.8x raw, against 26x for fork mode,
+  because the block forks once per case and the draws stay in-process.
 - **Multiple failures**: forced off, no option (pair 5: bug A is
   invisible). libhegel reports both on request. *Fixed since:*
   `report_multiple` / `HEGEL_REPORT_MULTIPLE_FAILURES=1` (opt-in; the
@@ -359,7 +437,9 @@ What hegel-c costs or hides:
 - **Diagnostics**: misuse messages drop the engine's details (pair 6).
 - **ABI coverage**: when measured, hegel-c bound 69 of libhegel 0.50.0's
   157 functions. *Since 2026-11-08:* 111, the other 46 classified in
-  `tools/libhegel-coverage.toml` (`make check-libhegel-coverage`). Still
+  `tools/libhegel-coverage.toml` (`make check-libhegel-coverage`). *On
+  0.53.2:* 111 of 233, the 76 new ones (time zones, more date and time
+  values) classified, none bound. Still
   not reachable from hegel-c: test-case clones (multi-threaded
   generation) and the pretty printer.
 - **Fork mode semantics**: state the body changes in the process doesn't

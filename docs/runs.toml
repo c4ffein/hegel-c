@@ -734,7 +734,7 @@ id = "2026-11-13-linux-pins-libhegel-0-51"
 date = "2026-11-13"
 kind = "pins"
 project = "linux"
-summary = "every Linux pin after the libhegel 0.50.0 -> 0.51.1 bump: 33 pins, 48 (pin, state) pairs, all as expected"
+summary = "every Linux pin after the libhegel 0.50.0 -> 0.51.1 bump: 33 pins, 47 (pin, state) pairs, all as expected"
 hegel_c = "878efad"
 libhegel = "0.51.1"
 notes = "Same tree and engine as 2026-11-13-scotch-pins-libhegel-0-51, run right after it (make test-pins, about 45 min). First bump run with no unexpected verdict: maple_prealloc is red on buggy since 2026-11-08."
@@ -814,6 +814,386 @@ verdict = "as-expected"
 [[run.result]]
 target = "tests/irl/linux/pins/maple_prealloc.conf"
 verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_store_root.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/objagg.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/packing_roundtrip.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/parman.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/plist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/scatterlist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split_v2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ts_kmp.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xa_store_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray_pause.conf"
+verdict = "as-expected"
+
+[[run]]
+id = "2026-11-13-scotch-pins-libhegel-0-51-2"
+date = "2026-11-13"
+kind = "pins"
+project = "scotch"
+summary = "every Scotch pin after the libhegel 0.51.1 -> 0.51.2 bump: 9 pins, 16 (pin, state) pairs, all as expected"
+hegel_c = "e101e84"
+libhegel = "0.51.2"
+notes = "make test-pins on e101e84 plus the then-uncommitted bump (Makefile, deps/hegel at libhegel/0.51.2), engine built from the submodule. make test-props after it: 24 green."
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildBase.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildPairing.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archSubSingle.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/current.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/graphGeomLoadChac.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderCp.conf"
+verdict = "as-expected"
+note = "buggy red, shrunk to MINIMAL nvert=3 nedges=1 edges=[(1,2)]; fixed green"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderKpDefault.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphMapFmDomnnbr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphRefineNoMapping.conf"
+verdict = "as-expected"
+
+[[run]]
+id = "2026-11-13-linux-pins-libhegel-0-51-2"
+date = "2026-11-13"
+kind = "pins"
+project = "linux"
+summary = "every Linux pin after the libhegel 0.51.1 -> 0.51.2 bump: 33 pins, 47 (pin, state) pairs; maple_prealloc buggy green on the first attempt, red on the retry, not an engine change"
+hegel_c = "e101e84"
+libhegel = "0.51.2"
+notes = "Same tree and engine as 2026-11-13-scotch-pins-libhegel-0-51-2. 46 pairs as expected in make test-pins; maple_prealloc buggy was green there (the pin runs unseeded) and red when re-run alone. Its buggy binary on HEGEL_SEED 1-6 against libhegel 0.51.1 and 0.51.2 (HEGEL_LIBHEGEL_PATH): the same verdict per seed on both engines, red on 1, 3, 4, 5, 6 and green on 2, the same reproduce blob on seed 1. On 0.50.0 (2026-11-08) seeds 1-6 were all red. So the pin misses its bug about one unseeded run in six since 0.51.x; see TODO.md."
+
+[[run.result]]
+target = "tests/irl/linux/pins/asn1.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch_mod8.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bitmap.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bootconfig_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bql.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/btree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bunzip2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/glob.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/group_cpus.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ida_find_first_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/interval_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/kfifo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/llist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/lzo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_destroy_walk.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_prealloc.conf"
+verdict = "as-expected"
+note = "buggy green in the full run, red on the retry (crash: exit 1); seeds 1-6: five red, seed 2 green, identically on 0.51.1 and 0.51.2; fixed green"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_store_root.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/objagg.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/packing_roundtrip.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/parman.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/plist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/scatterlist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split_v2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ts_kmp.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xa_store_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray_pause.conf"
+verdict = "as-expected"
+
+[[run]]
+id = "2026-11-30-scotch-pins-libhegel-0-53-2"
+date = "2026-11-30"
+kind = "pins"
+project = "scotch"
+summary = "every Scotch pin after the libhegel 0.51.2 -> 0.53.2 bump: 9 pins, 16 (pin, state) pairs, all as expected"
+hegel_c = "e101e84"
+libhegel = "0.53.2"
+notes = "make test-pins on e101e84 plus the then-uncommitted bump: Makefile, deps/hegel at libhegel/0.53.2, and the runtime port in core/ (hegel_test_case_wants_output, hegel_mark_complete with a summary and a detail, date and time draws with options and precision). Engine built from the submodule. make test-props after it: 24 green."
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildBase.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildPairing.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archSubSingle.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/current.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/graphGeomLoadChac.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderCp.conf"
+verdict = "as-expected"
+note = "buggy red, shrunk to MINIMAL nvert=3 nedges=1 edges=[(1,2)]; fixed green"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderKpDefault.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphMapFmDomnnbr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphRefineNoMapping.conf"
+verdict = "as-expected"
+
+[[run]]
+id = "2026-11-30-linux-pins-libhegel-0-53-2"
+date = "2026-11-30"
+kind = "pins"
+project = "linux"
+summary = "every Linux pin after the libhegel 0.51.2 -> 0.53.2 bump: 33 pins, 47 (pin, state) pairs; maple_prealloc buggy green on the first attempt, red on the retry, the flake known since 0.51.x"
+hegel_c = "e101e84"
+libhegel = "0.53.2"
+notes = "Same tree and engine as 2026-11-30-scotch-pins-libhegel-0-53-2, run right after it. 46 pairs as expected in make test-pins; maple_prealloc buggy was green there (the pin runs unseeded) and red when re-run alone (crash: exit 1). Its buggy binary on HEGEL_SEED 1-6 against 0.53.2: red on 1, 3, 4, 5, 6 and green on 2, the verdicts 0.51.1 and 0.51.2 gave per seed. So 0.53.2 did not change the pin: it still misses its bug about one unseeded run in six; see TODO.md."
+
+[[run.result]]
+target = "tests/irl/linux/pins/asn1.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch_mod8.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bitmap.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bootconfig_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bql.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/btree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bunzip2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/glob.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/group_cpus.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ida_find_first_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/interval_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/kfifo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/llist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/lzo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_destroy_walk.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_prealloc.conf"
+verdict = "as-expected"
+note = "buggy green in the full run, red on the retry (crash: exit 1); seeds 1-6: five red, seed 2 green, as on 0.51.1 and 0.51.2; fixed green"
 
 [[run.result]]
 target = "tests/irl/linux/pins/maple_store_root.conf"

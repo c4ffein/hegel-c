@@ -8,8 +8,8 @@ Pair 1's property, rerun from a blob instead of exploring. That's how you check 
 
 | file | code lines | of which boilerplate | what it does |
 |---|---:|---:|---|
-| [lite_replay.c](lite_replay.c) | 48 | 34 | `REPRO=<blob>` runs `hegel_run_start_blob` instead of `hegel_run_start` |
-| [raw_replay.c](raw_replay.c) | 78 | 63 | the same in the careful program, which also re-prints the given blob (a replayed failure carries none) |
+| [lite_replay.c](lite_replay.c) | 50 | 36 | `REPRO=<blob>` runs `hegel_run_start_blob` instead of `hegel_run_start` |
+| [raw_replay.c](raw_replay.c) | 80 | 65 | the same in the careful program, which also re-prints the given blob (a replayed failure carries none) |
 | [hc_minimal.c](hc_minimal.c) | 14 | 5 | nothing to add: `HEGEL_C_REPRODUCE='1:<blob>'` works on any hegel-c binary |
 
 Measured (see [README.md](README.md)): all three replay the n = 5 blob to the same failure (exit 1) and say a passing blob (n = 4) "did not reproduce" (exit 0).
