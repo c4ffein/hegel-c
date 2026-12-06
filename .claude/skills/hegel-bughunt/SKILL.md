@@ -242,6 +242,22 @@ End every session with a written report. Sections:
 
 The report is the **deliverable**. The test code is also a deliverable, but the report is what the user (and any future audit session) reads first.
 
+Next to it, write the same bugs, suspects and findings as a list a script can read, `findings.toml`, one entry each. Whoever triages the session works from this list, one entry at a time, so an entry the report has and the list lacks is a finding that gets lost:
+
+```toml
+[[finding]]
+id      = "parser-empty-key-accepted"    # short, unique in the session, never reused or renamed
+tier    = "suspect"                      # bug | suspect | finding, as classified in 3b
+project = "libfoo"                       # the upstream project the entry is about
+title   = "an empty key is accepted where the grammar requires one character"
+where   = "src/parse.c: parse_key()"     # file and function, in the upstream tree
+repro   = "test_parse_roundtrip, HEGEL_C_REPRODUCE='1:...' (or the shortest input by hand)"
+report  = "Suspect behavior, 2"          # where REPORT.md tells it
+notes   = "not checked against the current upstream"   # what was NOT verified
+```
+
+One entry per distinct root cause as far as you can tell, not per failing test. `project` is the program at fault, which in a differential test may be the reference and not the target. A later session appends entries; it never renumbers or deletes earlier ones (mark one refuted in `notes` instead).
+
 ### Phase 4 — Multi-session iteration
 
 A comprehensive audit takes multiple sessions. Plan for it.
