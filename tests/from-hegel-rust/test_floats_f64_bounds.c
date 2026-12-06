@@ -12,13 +12,24 @@
 
 #include "hegel_c.h"
 
+/* The engine orders float bounds with the sign of zero: -0.0 is below 0.0,
+** and [0.0, -0.0] is rejected as an invalid range.  This is libhegel's
+** sign_aware_lte (native/floats.rs): ordering two drawn bounds with it
+** gives a range the engine accepts whichever zero each draw returned;
+** `a < b` gives [0.0, -0.0] for a = -0.0 and b = 0.0. */
+static int sign_aware_lte (double x, double y) {
+  if (x == 0.0 && y == 0.0)
+    return ((signbit (x) ? -1 : 1) <= (signbit (y) ? -1 : 1));
+  return (x <= y);
+}
+
 /* Layer 2: property tests */
 
 static void test_f64_bounds (hegel_testcase * tc) {
   double a = hegel_draw_double (tc, -1e15, 1e15);
   double b = hegel_draw_double (tc, -1e15, 1e15);
-  double lo = a < b ? a : b;
-  double hi = a < b ? b : a;
+  double lo = sign_aware_lte (a, b) ? a : b;
+  double hi = sign_aware_lte (a, b) ? b : a;
   double n  = hegel_draw_double (tc, lo, hi);
   HEGEL_ASSERT (n >= lo && n <= hi,
                 "n=%g not in [%g, %g]", n, lo, hi);

@@ -35,6 +35,11 @@
 #                    projects' test-pin, e.g. HEGEL_C_FORK=clean)
 # Refs are full SHAs or tags (a partial store can only fetch those).
 #
+# A project kept outside this repository (a hunt in c4ffein/bugs) sets two
+# variables: PIN_PROJECT_DIR, its directory (in place of
+# tests/irl/<project>/), and PIN_CACHE_ROOT, what PROJECT_STORE and
+# PROJECT_WORKTREES are relative to (in place of this repository's root).
+#
 #   --state S   buggy (default) | fixed | upstream | current
 #   --states    print "<state> <red|green>" per state the pin has
 #   --asan      build with AddressSanitizer, in a separate ...-asan worktree
@@ -54,14 +59,15 @@ usage() {
 [ $# -ge 2 ] || usage
 PROJECT=$1
 shift
-PDIR="$REPO_ROOT/tests/irl/$PROJECT"
+PDIR=${PIN_PROJECT_DIR:-$REPO_ROOT/tests/irl/$PROJECT}
+CACHE_ROOT=${PIN_CACHE_ROOT:-$REPO_ROOT}
 [ -f "$PDIR/project.conf" ] || { echo "no project '$PROJECT' ($PDIR/project.conf)" >&2; exit 1; }
 # shellcheck disable=SC1091
 . "$PDIR/project.conf"
 : "${PROJECT_REPO:?project.conf missing PROJECT_REPO}"
 : "${PROJECT_STORE:?project.conf missing PROJECT_STORE}"
 : "${PROJECT_WORKTREES:?project.conf missing PROJECT_WORKTREES}"
-STORE="$REPO_ROOT/$PROJECT_STORE"
+STORE="$CACHE_ROOT/$PROJECT_STORE"
 PINS_DIR="$PDIR/pins"
 
 if [ "$1" = "--list" ]; then
@@ -181,7 +187,7 @@ fetch_ref() {
 # Worktrees are keyed by what is checked out, so pins at the same commit
 # share one: <prefix>@<sha12>[+<pin>-<state> when patched][-asan].
 name_for() {
-  n="$REPO_ROOT/$PROJECT_WORKTREES@$(printf %.12s "$1")"
+  n="$CACHE_ROOT/$PROJECT_WORKTREES@$(printf %.12s "$1")"
   [ -z "$PATCHES" ] || n="$n+$PIN-$STATE"
   [ "$ASAN" = 0 ] || n="$n-asan"
   echo "$n"
@@ -197,7 +203,7 @@ fi
 
 ensure_store
 # One project-wide lock: worktree creation and builds never race.
-exec 9>"$REPO_ROOT/$PROJECT_WORKTREES.lock"
+exec 9>"$CACHE_ROOT/$PROJECT_WORKTREES.lock"
 flock 9
 
 SHA=$(resolve "$REF") || { fetch_ref "$REF"; SHA=$(resolve "$REF") || { log "cannot resolve $REF"; exit 1; }; }

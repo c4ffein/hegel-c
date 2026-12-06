@@ -10,11 +10,18 @@
   a witness there with `ref = "pending"`; with a tag, its PLAN Phase 5 can
   run them on each new upstream release. Ready: the pending work is
   committed, `make test` and CI are green (e101e84). The libhegel 0.53.2
-  bump (2026-11-30, with 0.51.2 folded in) is in the working tree, not
-  committed: the submodule is on its tag, the suites are green, and every
-  Scotch and Linux pin was re-run on it (runs
-  `2026-11-30-*-pins-libhegel-0-53-2`). Left: commit the bump, tag, say so
-  in the README, and point the witnesses at the tag in c4ffein/bugs.
+  bump is committed (7ce7b56; every Scotch and Linux pin re-run on it, runs
+  `2026-11-30-*-pins-libhegel-0-53-2`). The 0.53.3 bump (2026-12-06) is
+  half committed: f76461d moved only the submodule, so the release watch is
+  red ("SUBMODULE NOT AT PIN") until the Makefile follows; `LIBHEGEL_VERSION`
+  and the two checksums are in the working tree, the suites are green on
+  it, no pin was re-run (0.53.3 changes one bounds check: the float bounds
+  `[0.0, -0.0]`, which made `make test` red about one run in thirty through
+  `tests/from-hegel-rust/test_floats_f{32,64}_bounds`, are now an invalid
+  argument, and both tests order their bounds with the sign of zero, also
+  in the working tree; `bugs:8c229d24-4b71-4e69-b782-ddcf94bbf1fd`, fixed
+  upstream). Left: commit the Makefile, tag, say so in the README, and point
+  the witnesses at the tag in c4ffein/bugs.
 - **The `maple_prealloc` pin misses its bug about one run in six.** Unseeded,
   its buggy state was green once in `make test-pins` on 0.51.2 and red on
   the retry; on `HEGEL_SEED` 1-6 it is red on five and green on seed 2,
@@ -36,11 +43,6 @@
     ignored: the profile snapshots engine settings only, and the runner
     reads the field from the run's own options (read in the code, no test).
     Carry it with the profile, or say so in `hegel_c.h`.
-- **`make test` is red about one run in thirty, from an engine bug** —
-  `bugs:8c229d24-4b71-4e69-b782-ddcf94bbf1fd` (libhegel-float-simplest-nonzero,
-  in c4ffein/bugs, with its draft report): a float drawn between two drawn
-  floats hits a libhegel internal error (0.48.0 to 0.50.0, `HEGEL_SEED=40`).
-  `tests/from-hegel-rust/test_floats_f64_bounds` is its witness: keep it as is.
 - **libhegel coverage (2026-11-08).** hegel-c binds 111 of libhegel 0.50.0's
   157 functions; the 46 others are listed in `tools/libhegel-coverage.toml`,
   18 as deliberate (most getters, our own context / label / note / replay,
@@ -69,13 +71,15 @@
   a span group by random index into a hash map keyed by label, so renaming
   a label changes the cases a seed generates (tree pair, seed 11: first
   failure at case 16 or 22). Present since at least 0.50.0. A 10-line
-  change (groups in order of first appearance) removes it. The fix, a
-  regression test, a release note, `ISSUE.md` (with a standalone C
-  reproducer) and `PR.md` are uncommitted on branch
-  `span-mutation-label-order` of the fork, in the worktree
-  `../hegel-fork-c4ffein.span-mutation-label-order` (on upstream main,
-  libhegel 0.53.2). Left: open the issue and the PR, and add the bug to
-  c4ffein/bugs.
+  change (groups in order of first appearance) removes it. Reported as
+  hegeldev/hegel#127 (2026-12-01; the maintainer finds the patch
+  reasonable) and sent as hegeldev/hegel#134 (2026-12-06, open, CI green):
+  the fix, a regression test and a release note. Still present in 0.53.3.
+  It is `bugs:259bd571-1d96-4dec-a913-830fbecbb993`
+  (libhegel-span-mutation-label-order). Left: when a release carries the
+  fix, what a seed generates changes once, so re-run
+  `experiments/libhegel-vs-hegel-c` on it and drop the label caveat from
+  its README ("Exploration is identical").
 - **Imperative helpers (2026-10-30).** Main is plain generators now (the
   schema layer moved to `experiments/`, see its README). What the
   harnesses read while deciding would have used:
