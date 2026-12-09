@@ -217,7 +217,10 @@ The code is the same in 0.50.0; there the counts happened to match.
 Checked with a 0.53.2 build that orders the groups by first appearance
 instead: six label values (1, 2, 7, 12345 and two 64-bit constants) then
 give the same count on all 20 seeds (1045 on seed 11), against two
-different counts on the released engine. The
+different counts on the released engine. (libhegel 0.53.4 released that
+ordering. On 0.53.5, 2026-12-08, lite, hegel-c fork and hegel-c nofork run
+the same count on each of the 20 seeds of the tree pair, 1045 on seed 11;
+the other numbers in this file were not re-measured.) The
 reproduce blobs are byte-identical between the two sides (pair 3:
 `AXic42AAAi5GIMHIyAhhQPkMGHwGAActAEY=`, pair 4:
 `AXic42BgYGBkYGRk4GIEsYAEmMEAYwBFAAP6ADI=` on all seeds), including

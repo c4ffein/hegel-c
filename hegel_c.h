@@ -244,9 +244,12 @@ typedef struct {
 **      and `report_multiple_failures` from a profile or the settings
 **      string are overridden.
 **
-** Test location: where the test lives, for the engine's Antithesis
-** reporting (outside Antithesis it is unused): the property is reported
-** as "<binary>::<test_function> passes properties" at test_file:test_line.
+** Test location: where the test lives.  Inside Antithesis the property
+** is reported as "<binary>::<test_function> passes properties" at
+** test_file:test_line.  Everywhere, an unsatisfiable run's error ends
+** with `The test was "<test_function>".` (libhegel >= 0.53.5); without a
+** test_function that name is the suite test's name, else "run<N>", N
+** being the run's number as in the reproduce line.
 ** HEGEL_TEST_LOCATION (fn) fills the three fields at the call site:
 **
 **   hegel_run_options o = { HEGEL_TEST_LOCATION (test_foo), .test_cases = 500 };

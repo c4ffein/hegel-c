@@ -1250,3 +1250,193 @@ verdict = "as-expected"
 [[run.result]]
 target = "tests/irl/linux/pins/xarray_pause.conf"
 verdict = "as-expected"
+
+[[run]]
+id = "2026-12-08-scotch-pins-libhegel-0-53-5"
+date = "2026-12-08"
+kind = "pins"
+project = "scotch"
+summary = "every Scotch pin after the libhegel 0.53.3 -> 0.53.5 bump: 9 pins, 16 (pin, state) pairs, all as expected"
+hegel_c = "fb7d477"
+libhegel = "0.53.5"
+notes = "make test-pins on fb7d477 plus the then-uncommitted bump: Makefile, deps/hegel at libhegel/0.53.5, comments and docs (no change to what core/ does). Engine built from the submodule. First pin run since 0.53.2: 0.53.3 had none. 0.53.4 changed what every seed generates (span-mutation groups in order of first appearance); the pins run unseeded. On a fresh checkout of the targets: Scotch cloned at 275a921 (v7.0.18), src/Makefile.inc copied unchanged from Make.inc/Makefile.inc.x86-64_pc_linux2. make test-props after it, against that clone built with make scotch: 24 green."
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildBase.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildPairing.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archSubSingle.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/current.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/graphGeomLoadChac.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderCp.conf"
+verdict = "as-expected"
+note = "buggy red, shrunk to MINIMAL nvert=3 nedges=1 edges=[(1,2)]; fixed green"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderKpDefault.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphMapFmDomnnbr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphRefineNoMapping.conf"
+verdict = "as-expected"
+
+[[run]]
+id = "2026-12-08-linux-pins-libhegel-0-53-5"
+date = "2026-12-08"
+kind = "pins"
+project = "linux"
+summary = "every Linux pin after the libhegel 0.53.3 -> 0.53.5 bump: 33 pins, 47 (pin, state) pairs, all as expected; maple_prealloc buggy still green about one run in six when run alone"
+hegel_c = "fb7d477"
+libhegel = "0.53.5"
+notes = "Same tree and engine as 2026-12-08-scotch-pins-libhegel-0-53-5, started while that run was in its last pairs. 47 pairs as expected in make test-pins, maple_prealloc buggy included (red, crash: exit 1), on freshly fetched worktrees (26 kernel commits) and liburcu 0.15.2-2 (Debian trixie) under ~/.local/urcu_extract. maple_prealloc buggy alone afterwards, since 0.53.4 changed what a seed generates: HEGEL_SEED 1-12 red on 1-6 and 8-10, green on 7, 11 and 12 (on 0.51.1 to 0.53.2 seeds 1-6 were five red, seed 2 green); 12 unseeded runs, 11 red and the first one green. With the two pin runs that is 4 green in 26: the pin still misses its bug about one run in six, and seeds 1-6 all red is the new seed-to-case mapping, not a wider reach; see TODO.md."
+
+[[run.result]]
+target = "tests/irl/linux/pins/asn1.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch_mod8.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bitmap.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bootconfig_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bql.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/btree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bunzip2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/glob.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/group_cpus.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ida_find_first_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/interval_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/kfifo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/llist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/lzo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_destroy_walk.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_prealloc.conf"
+verdict = "as-expected"
+note = "buggy red in the full run and on the rebuild (crash: exit 1); alone: seeds 1-12 nine red, green on 7, 11, 12; unseeded 11 red of 12; fixed green"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_store_root.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/objagg.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/packing_roundtrip.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/parman.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/plist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/scatterlist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split_v2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ts_kmp.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xa_store_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray_pause.conf"
+verdict = "as-expected"

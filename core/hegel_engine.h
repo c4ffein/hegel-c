@@ -5,7 +5,7 @@
 /*
 ** dlopen binding to libhegel — the official C ABI of Hegel's native
 ** in-process engine (the `hegeltest-c` crate in the hegeldev/hegel
-** monorepo, header `hegel.h`; verified against libhegel 0.53.3).
+** monorepo, header `hegel.h`; verified against libhegel 0.53.5).
 **
 ** We bind at runtime via dlopen/dlsym rather than linking -lhegel,
 ** for two reasons:

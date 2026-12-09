@@ -729,9 +729,10 @@ static hg_settings * settings_from_options (const hg_engine * e, const hegel_run
   return s;
 }
 
-/* Where the test lives (the engine reports it inside Antithesis only):
-** the options' location, else the binary, line 0, and the suite test's
-** name or "run<N>". */
+/* Where the test lives (the engine reports it inside Antithesis, and
+** names the function in an unsatisfiable run's error): the options'
+** location, else the binary, line 0, and the suite test's name or
+** "run<N>". */
 static void set_test_location (const hg_engine * e, hg_settings * s,
                                const hegel_run_options * o, uint64_t run_index)
 {

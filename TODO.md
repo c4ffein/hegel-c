@@ -12,23 +12,34 @@
   committed, `make test` and CI are green (e101e84). The libhegel 0.53.2
   bump is committed (7ce7b56; every Scotch and Linux pin re-run on it, runs
   `2026-11-30-*-pins-libhegel-0-53-2`). The 0.53.3 bump (2026-12-06) is
-  half committed: f76461d moved only the submodule, so the release watch is
-  red ("SUBMODULE NOT AT PIN") until the Makefile follows; `LIBHEGEL_VERSION`
-  and the two checksums are in the working tree, the suites are green on
-  it, no pin was re-run (0.53.3 changes one bounds check: the float bounds
-  `[0.0, -0.0]`, which made `make test` red about one run in thirty through
-  `tests/from-hegel-rust/test_floats_f{32,64}_bounds`, are now an invalid
-  argument, and both tests order their bounds with the sign of zero, also
-  in the working tree; `bugs:8c229d24-4b71-4e69-b782-ddcf94bbf1fd`, fixed
-  upstream). Left: commit the Makefile, tag, say so in the README, and point
-  the witnesses at the tag in c4ffein/bugs.
+  committed (f76461d the submodule, 0f60ba4 the Makefile); the suites were
+  green on it, no pin was re-run (0.53.3 changes one bounds check: the
+  float bounds `[0.0, -0.0]`, which made `make test` red about one run in
+  thirty through `tests/from-hegel-rust/test_floats_f{32,64}_bounds`, are
+  now an invalid argument, and both tests order their bounds with the sign
+  of zero; `bugs:8c229d24-4b71-4e69-b782-ddcf94bbf1fd`, fixed upstream).
+  The 0.53.5 bump (2026-12-08) is in the working tree: submodule, Makefile
+  and checksums; selftest 61/61, from-hegel-rust 11/11 and mpi 3/3 on the
+  source build, both schema experiments on the prebuilt one (its
+  checksum verifies), the coverage check passes with no new function. Every Scotch and Linux pin was re-run
+  on it, all as expected (runs `2026-12-08-*-pins-libhegel-0-53-5`; the
+  first pin run since 0.53.2, and 0.53.4 changes what every seed generates,
+  see the span-label item below), and `make test-props` is 24 green. Left:
+  commit the bump, tag, say so in the README, and point the witnesses at
+  the tag in c4ffein/bugs.
 - **The `maple_prealloc` pin misses its bug about one run in six.** Unseeded,
   its buggy state was green once in `make test-pins` on 0.51.2 and red on
   the retry; on `HEGEL_SEED` 1-6 it is red on five and green on seed 2,
   identically on 0.51.1, 0.51.2 and 0.53.2 (2026-11-30, where the full
-  run missed it again; all six were red on 0.50.0). Give the
-  test more cases or a wider budget until six seeds in a row are red, as
-  was done for the flaky Scotch witness (run `2026-10-30-scotch-pins`).
+  run missed it again; all six were red on 0.50.0). libhegel 0.53.4
+  changed what a seed generates, so on 0.53.5 (2026-12-08, run
+  `2026-12-08-linux-pins-libhegel-0-53-5`) the misses moved and the rate
+  did not: seeds 1-6 are all red, seeds 7, 11 and 12 green (9 red of 12),
+  and unseeded it was red in the full run and 11 times of 12 alone. Give
+  the test more cases or a wider budget, as was done for the flaky Scotch
+  witness (run `2026-10-30-scotch-pins`), until seeds 1-12 are all red:
+  six seeds in a row, the earlier bar, is too weak now, since seeds 1-6
+  already pass it by luck.
 - **Follow-ups of the 2026-11-12 series** (bool + `hegel_draw_url_alloc`,
   per-case timeout, graph bench row) **and of the libhegel 0.51.1 bump**:
   - Commit `5b87b45` is the per-case timeout but carries the message of
@@ -76,10 +87,17 @@
   reasonable) and sent as hegeldev/hegel#134 (2026-12-06, open, CI green):
   the fix, a regression test and a release note. Still present in 0.53.3.
   It is `bugs:259bd571-1d96-4dec-a913-830fbecbb993`
-  (libhegel-span-mutation-label-order). Left: when a release carries the
-  fix, what a seed generates changes once, so re-run
-  `experiments/libhegel-vs-hegel-c` on it and drop the label caveat from
-  its README ("Exploration is identical").
+  (libhegel-span-mutation-label-order). **Released in libhegel 0.53.4**
+  (2026-12-07; groups in order of first appearance), which hegel-c pins
+  since the 0.53.5 bump. Checked on 0.53.5 (2026-12-08, the source build):
+  over seeds 1-20 the tree pair's lite program runs exactly as many body
+  executions as hegel-c fork and nofork on every seed, seed 11 included
+  (1045, the count the patched 0.53.2 build gave), and the raw program one
+  more. Left: what a seed generates changed once, so re-run the whole of
+  `experiments/libhegel-vs-hegel-c` on 0.53.5 (its numbers and its
+  `include/hegel.h` are still 0.53.2's), drop the label caveat from its
+  README ("Exploration is identical"), and record the upstream state in
+  c4ffein/bugs.
 - **Imperative helpers (2026-10-30).** Main is plain generators now (the
   schema layer moved to `experiments/`, see its README). What the
   harnesses read while deciding would have used:
@@ -313,6 +331,43 @@ old gen layer.
   by several rules; per-test case count in suites (`hegel_suite_add_n`); a
   `_ctype` table and `scnprintf` stub for the radix-tree harness (parsers
   fail to link without them).
+
+### A test table: names for function pointers (idea, 2026-12-08)
+
+Not started, not decided. `hegel_run_test (test_foo)` gets a pointer, so
+the runner knows a test's name only from `hegel_suite_add` or
+`HEGEL_TEST_LOCATION`; every other run is `run<N>` (`set_test_location`
+in `core/hegel_runner.c`). In `tests/` that is about 200 run calls against
+18 `hegel_suite_add` and one file using `HEGEL_TEST_LOCATION`. Since
+libhegel 0.53.5 the name shows in unsatisfiable errors (`The test was
+"run1".`), before that only inside Antithesis.
+
+- **Shape:** an optional definition macro, `HEGEL_TEST (test_foo) { ... }`,
+  that defines the function and adds one record `{ name, fn, file, line }`
+  to a table (a linker section with its start and stop symbols: works for
+  `static` functions, no init order; GCC and Clang on ELF only). One table
+  serves both lookups by linear scan: pointer to name and name to pointer.
+- **Optional and compatible:** the runners stay functions.
+  `hegel_run_test (fn)` looks the pointer up and keeps `run<N>` for a test
+  not declared with the macro. (The alternative, runners as macros that
+  stringify their argument, breaks taking their address and the
+  `-Dhegel_run_test_n=hegel_run_test_nofork_n` of
+  `experiments/libhegel-vs-hegel-c`.)
+- **Where the value is:** pointer to name alone buys a name in two rarely
+  seen places. Name to pointer is what would justify it: run one test by
+  name (`HEGEL_C_ONLY=test_foo`), list a binary's tests, a `hegel_main ()`
+  that runs every registered test with no hand-written `main`, and
+  reproduce lines and database keys that survive reordering (today
+  `N:<blob>` and `<binary>#<N>` are numbered by call order).
+- **Catches:** a name is not a run (`test_run_options.c` and
+  `test_settings.c` run one function several times with different options),
+  so name alone can't replace N as the identity; `static` functions can
+  share a name across files, so the record needs the file; moving
+  reproduce and database keys to names invalidates stored ones and is its
+  own decision.
+- **Smaller pieces, with or without the table:** a selftest that pins the
+  three names an unsatisfiable error can carry (`HEGEL_TEST_LOCATION`'s,
+  the suite test's, `run<N>`), which nothing tests today.
 
 ## Cleanup
 
