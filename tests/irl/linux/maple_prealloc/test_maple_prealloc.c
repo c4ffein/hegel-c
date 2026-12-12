@@ -66,7 +66,17 @@
 extern void rcu_register_thread (void);
 extern void radix_tree_init (void);
 
-#define KEYSPACE   64
+/* Keys are drawn in [0, KEYSPACE).  Keep it several times wider than what a
+** case stores in its 50 steps (a run stores up to 32 keys, a range any
+** width).  On 64 keys a case covered the keyspace (three quarters of the
+** keys present at the end of every second case), and a covered tree stops
+** asking for nodes: a single-key store overwrites one entry, an exact fit,
+** and few leaves fill up enough to split.  fba46a5d83ca needs a
+** preallocation of one node followed by one for a store that takes more, a
+** split mostly.  Measured on libhegel 0.53.5, seeds 1-12, 200 cases each:
+** 1.6% of the cases reached it on 64 keys (none on 3 seeds), 10.4% on 256
+** (13 cases or more on every seed). */
+#define KEYSPACE   256
 
 typedef struct {
   struct maple_tree mt;

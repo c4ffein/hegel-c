@@ -353,7 +353,11 @@ when an API-contract-violating rule that had made it red was unregistered). \
 It only ever built non-RCU trees, where the preallocations that set the flag \
 are rare and never short; RCU-mode rules (mt_set_in_rcu / mt_clear_in_rcu) \
 fixed that. Informed, not blind: written knowing the fix. Buggy red on 6 of 6 \
-seeds (4-5 min each, shrinking hits the engine's 300 s budget), fixed green."""
+seeds (4-5 min each, shrinking hits the engine's 300 s budget), fixed green. \
+2026-12-09: on libhegel 0.53.5 it had come to miss on seeds 7, 11 and 12 of \
+1-12; a keyspace of 256 keys instead of 64 (a case no longer covers it, so \
+stores keep splitting leaves) makes 10% of the cases reach the bug instead of \
+1.6%, and seeds 1-12 are all red (run 2026-12-09-linux-pins-maple-prealloc-keyspace)."""
 
 [[target]]
 fixed_by = "c9ba5249ef8b"

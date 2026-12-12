@@ -1440,3 +1440,18 @@ verdict = "as-expected"
 [[run.result]]
 target = "tests/irl/linux/pins/xarray_pause.conf"
 verdict = "as-expected"
+
+[[run]]
+id = "2026-12-09-linux-pins-maple-prealloc-keyspace"
+date = "2026-12-09"
+kind = "pins"
+project = "linux"
+summary = "maple_prealloc red on every seed after its keyspace went from 64 to 256 keys; fixed green"
+hegel_c = "3c2256a"
+libhegel = "0.53.5"
+notes = "Informed, not blind: the test was changed knowing the bug. hegel_c is the base; the tree had the uncommitted work of that day. Before: HEGEL_SEED 1-12 on buggy red on nine, green on 7, 11 and 12. On 64 keys a case's 50 steps covered the keyspace (three quarters of the keys present at the end of every second case), and a covered tree stops asking for nodes: single-key stores are exact fits and few leaves split, so 1.6% of the cases reached the bug (39 of 2400 over seeds 1-12, none on seeds 7, 11, 12). On 256 keys 10.4% do (249 of 2400, 13 or more on every seed; seeds 13-60, not used to choose the value: 9.5%, none with zero). Counted with a scratch copy that tries each re-preallocated store in a forked probe. After: buggy red on seeds 1-12 and on 12 unseeded runs, all with the same origin and message, shrunk to 3-6 steps, 50-300 s per run (one unseeded shrink hit the engine's 300 s budget); fixed green on seeds 1-60 (4 s) and on 4 unseeded runs of 3000 cases. Re-run separately on seeds 7, 11, 12 (buggy red) and 7 (fixed green) through make test-pin. Rules, property and case count (200) unchanged. Not run: make test-pins as a whole, HEGEL_C_FORK=clean."
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_prealloc.conf"
+verdict = "as-expected"
+note = "buggy red (crash: exit 1; WARN_ON(!total) in mas_pop_node, then a NULL maple_node) on seeds 1-12, fixed green; unexpected (buggy green) on seeds 7, 11, 12 before"
