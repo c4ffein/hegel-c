@@ -27,9 +27,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 
 #include "hegel_c.h"
+#include "selftest_shared.h"
 
 /* ---- Layer 1: function under test ---- */
 
@@ -53,7 +53,7 @@ int                         v)
 
 /* ---- Layer 2: hegel tests ---- */
 
-static int *        g_last_iters;             /* shared with fork children */
+static int *        g_last_iters;             /* shared with fork children; 0: none yet */
 
 static
 void
@@ -106,7 +106,7 @@ int                         use_fork)
 
   memset (&o, 0, sizeof o);
   o.test_cases = 1000;
-  *g_last_iters = -1;
+  g_last_iters = selftest_shared (sizeof *g_last_iters);   /* a fresh one per run */
   failed = use_fork ? hegel_run_test_with (fn, &o) : hegel_run_test_nofork_with (fn, &o);
   return (failed ? *g_last_iters : -1);
 }
@@ -121,13 +121,6 @@ char *              argv[])
 
   (void) argc;
   (void) argv;
-
-  g_last_iters = mmap (NULL, sizeof *g_last_iters, PROT_READ | PROT_WRITE,
-                       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-  if (g_last_iters == MAP_FAILED) {
-    perror ("mmap");
-    return (0);                               /* TESTS_SHRINK: exit 0 is the failure */
-  }
 
   printf ("Testing that a crashing repeat loop shrinks to the fewest iterations...\n");
   a = run (testFork, 1);

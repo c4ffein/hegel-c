@@ -19,7 +19,7 @@
 ** Layer 3: four runs with the same seed — fork and nofork, each without
 **          and with events.  Every body records a hash of everything it
 **          drew, and its last failing list, in memory shared with the
-**          fork children (MAP_SHARED, inherited across fork).  Events on
+**          fork children (selftest_shared.h: both fork flavours).  Events on
 **          and off must give the same hash, the same case count and the
 **          same shrunk list, in each mode.  Then prints
 **          "shrunk: <list>" for the Makefile's TESTS_SHRINK check (or
@@ -30,9 +30,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/mman.h>
 
 #include "hegel_c.h"
+#include "selftest_shared.h"
 
 #define MAX_N     8
 #define THRESHOLD 100
@@ -63,7 +63,7 @@ typedef struct {
   int                 last_xs[MAX_N];
 } Trace;
 
-static Trace *              g_trace;          /* MAP_SHARED: fork children write it */
+static Trace *              g_trace;          /* shared: fork children write it */
 static int                  g_events;
 
 static
@@ -71,6 +71,8 @@ void
 mix (
 uint64_t                    v)
 {
+  if (g_trace->hash == 0)                     /* a fresh trace: the FNV offset basis */
+    g_trace->hash = 14695981039346656037ull;
   for (int i = 0; i < 8; i ++) {
     g_trace->hash ^= (v >> (8 * i)) & 0xff;
     g_trace->hash *= 1099511628211ull;
@@ -129,8 +131,7 @@ Trace *                     out)
   hegel_run_options   o = { .test_cases = 300, .has_seed = 1, .seed = 20261108 };
   int                 rc;
 
-  memset (g_trace, 0, sizeof *g_trace);
-  g_trace->hash = 14695981039346656037ull;
+  g_trace = selftest_shared (sizeof *g_trace);   /* zeroed; a fresh one per run */
   g_events = events;
   rc = nofork ? hegel_run_test_nofork_with (testCountAbove, &o)
               : hegel_run_test_with (testCountAbove, &o);
@@ -161,13 +162,6 @@ main (void)
   int                 rc[4];
   char                lists[4][128];
   int                 ok = 1;
-
-  g_trace = mmap (NULL, sizeof *g_trace, PROT_READ | PROT_WRITE,
-                  MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-  if (g_trace == MAP_FAILED) {
-    perror ("mmap");
-    return (2);
-  }
 
   for (int i = 0; i < 4; i ++) {
     rc[i] = run (i >= 2, i & 1, &t[i]);

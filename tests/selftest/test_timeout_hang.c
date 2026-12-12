@@ -19,7 +19,8 @@
 **          Both with a 300 ms timeout (the default, 10 s, would spend
 **          minutes shrinking: every hanging execution costs the whole
 **          timeout).  The step of the last execution (the final replay
-**          of the shrunk case) is kept in shared memory.
+**          of the shrunk case) is kept in memory shared with the case's
+**          child (selftest_shared.h: in both fork flavours).
 ** Layer 3: prints "shrunk: A B" for the Makefile's TESTS_SHRINK check
 **          and exits 1 when both runs failed.  The smallest step that
 **          hangs is 8.
@@ -29,9 +30,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 
 #include "hegel_c.h"
+#include "selftest_shared.h"
 
 /* ---- Layer 1: function under test ---- */
 
@@ -54,7 +55,7 @@ int                         step)
 
 /* ---- Layer 2: hegel tests ---- */
 
-static int *        g_last_step;              /* shared with fork children */
+static int *        g_last_step;              /* shared with fork children; 0: none yet */
 
 static
 void
@@ -98,7 +99,7 @@ int                         use_fork)
   memset (&o, 0, sizeof o);
   o.test_cases = 200;
   o.timeout_ms = 300;
-  *g_last_step = -1;
+  g_last_step = selftest_shared (sizeof *g_last_step);   /* a fresh one per run */
   failed = use_fork ? hegel_run_test_with (fn, &o) : hegel_run_test_nofork_with (fn, &o);
   return (failed ? *g_last_step : -1);
 }
@@ -113,13 +114,6 @@ char *              argv[])
 
   (void) argc;
   (void) argv;
-
-  g_last_step = mmap (NULL, sizeof *g_last_step, PROT_READ | PROT_WRITE,
-                      MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-  if (g_last_step == MAP_FAILED) {
-    perror ("mmap");
-    return (2);
-  }
 
   a = run (testFork, 1);
   b = run (testIsolated, 0);

@@ -16,10 +16,13 @@
 **          engine.  Most of the range is "large", so the first failure
 **          found is (almost always) large, and "small" is first reached
 **          while shrinking it.
-** Layer 2: each failing execution records {which, x} in a probe file
-**          (last write wins across forks: the last failing execution is
-**          the final replay of the reported failure); the first failing
-**          execution is recorded separately.
+** Layer 2: the first failing execution records {which, x} in memory
+**          shared with the fork children (selftest_shared.h).  The
+**          reported failure is read from the report itself, its
+**          "message:" line.  (Not from the last failing execution: the
+**          engine's final replays come in the order of the failures'
+**          origin strings, so which one is last depends on the line
+**          numbers of the two asserts — ":99" sorts after ":100".)
 **
 ** Expected: the reported failure is "small" at x = 101.
 ** Port of libhegel's
@@ -39,10 +42,11 @@
 */
 #include <stdio.h>
 #include <stdlib.h>
-#include <fcntl.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "hegel_c.h"
+#include "selftest_shared.h"
 
 /* ---- Layer 1: the function under test ---- */
 
@@ -62,49 +66,19 @@ int                 x)
   return (FINE);
 }
 
-/* ---- Probe files: what the forked children saw ---- */
+/* ---- What the forked children saw ---- */
 
 typedef struct {
   int                 which;
   int                 x;
 } Probe;
 
-static char           last_path[256];
-static char           first_path[256];
+typedef struct {
+  int                 failed;           /* some execution failed */
+  Probe               first;            /* the first failing execution */
+} Seen;
 
-static
-void
-probe_write (
-const char *        path,
-int                 flags,
-const Probe *       p)
-{
-  int                 fd;
-  ssize_t             w;
-
-  fd = open (path, O_WRONLY | O_CREAT | flags, 0600);
-  if (fd < 0) return;               /* first_path: O_EXCL, already written */
-  w = write (fd, p, sizeof (*p));
-  (void) w;
-  close (fd);
-}
-
-static
-int
-probe_read (
-const char *        path,
-Probe *             p)
-{
-  int                 fd;
-  ssize_t             r;
-
-  fd = open (path, O_RDONLY);
-  if (fd < 0) return (0);
-  r = read (fd, p, sizeof (*p));
-  close (fd);
-  unlink (path);
-  return (r == (ssize_t) sizeof (*p));
-}
+static Seen *         seen;             /* shared with the fork children; one per attempt */
 
 /* ---- Layer 2: hegel test ---- */
 
@@ -120,8 +94,9 @@ hegel_testcase *    tc)
   p.which = classify (x);
   p.x = x;
   if (p.which != FINE) {
-    probe_write (first_path, O_EXCL, &p);
-    probe_write (last_path, O_TRUNC, &p);
+    if (!seen->failed)
+      seen->first = p;
+    seen->failed = 1;
   }
   HEGEL_ASSERT (p.which != LARGE, "large failure: x=%d", x);
   HEGEL_ASSERT (p.which != SMALL, "small failure: x=%d", x);
@@ -129,17 +104,50 @@ hegel_testcase *    tc)
 
 /* ---- Layer 3: runner ---- */
 
+/* One run.  Its report goes to stderr as usual, and the text of its
+** "message:" line (the failure the run reported) to `msg`. */
+static
+int
+run_reporting (
+char *              msg,
+size_t              cap)
+{
+  FILE *              tmp = tmpfile ();
+  int                 saved = dup (2);
+  char                line[2048];
+  int                 rc;
+
+  msg[0] = 0;
+  if (tmp == NULL)
+    return (0);
+  fflush (stderr);
+  dup2 (fileno (tmp), 2);
+  rc = hegel_run_test_result (test_two_failures);
+  fflush (stderr);
+  dup2 (saved, 2);
+  close (saved);
+  rewind (tmp);
+  while (fgets (line, sizeof (line), tmp) != NULL) {
+    fputs (line, stderr);
+    if (strncmp (line, "message: ", 9) == 0) {
+      size_t            n = strcspn (line + 9, "\n");
+
+      if (n >= cap)
+        n = cap - 1;
+      memcpy (msg, line + 9, n);
+      msg[n] = 0;
+    }
+  }
+  fclose (tmp);
+  return (rc);
+}
+
 int
 main (void)
 {
   Probe               first;
-  Probe               last;
+  char                reported[256];
   int                 attempt;
-
-  snprintf (last_path, sizeof (last_path),
-            "/tmp/hegel_shrink_probe_twofail_last_%d", (int) getpid ());
-  snprintf (first_path, sizeof (first_path),
-            "/tmp/hegel_shrink_probe_twofail_first_%d", (int) getpid ());
 
   printf ("Shrinking a failure found while shrinking another...\n");
   for (attempt = 1; attempt <= MAX_ATTEMPTS; attempt ++) {
@@ -148,16 +156,16 @@ main (void)
     snprintf (seed, sizeof (seed), "%d", attempt);
     setenv ("HEGEL_SEED", seed, 1);
     setenv ("HEGEL_DERANDOMIZE", "false", 1);
-    unlink (last_path);
-    unlink (first_path);
-    if (hegel_run_test_result (test_two_failures) == 0) {
+    seen = selftest_shared (sizeof (*seen));
+    if (run_reporting (reported, sizeof (reported)) == 0) {
       fprintf (stderr, "FAIL: the run found no failure\n");
       return (1);
     }
-    if (!probe_read (first_path, &first) || !probe_read (last_path, &last)) {
-      fprintf (stderr, "FAIL: probe files missing\n");
+    if (!seen->failed) {
+      fprintf (stderr, "FAIL: no failing execution recorded\n");
       return (1);
     }
+    first = seen->first;
     if (first.which == LARGE)
       break;
     printf ("  seed %d: first failure already small (x=%d), path not exercised — "
@@ -168,9 +176,8 @@ main (void)
              MAX_ATTEMPTS);
     return (1);
   }
-  printf ("  first failure: large at x=%d; reported: %s at x=%d\n", first.x,
-          last.which == SMALL ? "small" : "large", last.x);
-  if (last.which != SMALL || last.x != 101) {
+  printf ("  first failure: large at x=%d; reported: %s\n", first.x, reported);
+  if (strcmp (reported, "small failure: x=101") != 0) {
     fprintf (stderr, "FAIL: expected the reported failure to be small at x=101\n");
     return (1);
   }

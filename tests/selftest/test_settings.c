@@ -36,10 +36,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 
 #include "hegel_c.h"
+#include "selftest_shared.h"
 
 /* ---- Layer 1: functions under test ---- */
 
@@ -67,7 +67,7 @@ typedef struct {
   uint64_t            fingerprint;
 } observed;
 
-static observed *     obs;              /* MAP_SHARED: fork children write it */
+static observed *     obs;              /* shared: fork children write it */
 
 static
 void
@@ -132,8 +132,7 @@ int                 use_fork)
   char                line[2048];
 
   memset (&r, 0, sizeof (r));
-  obs->n_calls = 0;
-  obs->fingerprint = 0;
+  obs = selftest_shared (sizeof (*obs));   /* zeroed; a fresh one per run */
   fflush (stdout);
   fflush (stderr);
   dup2 (fileno (tmp), 2);
@@ -306,11 +305,6 @@ check_location (void)
 int
 main (void)
 {
-  obs = mmap (NULL, sizeof (*obs), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-  if (obs == MAP_FAILED) {
-    perror ("mmap");
-    return (1);
-  }
   /* The checks below assume the engine's own defaults. */
   unsetenv ("HEGEL_TEST_CASES");
   unsetenv ("HEGEL_STATISTICS");
