@@ -24,7 +24,7 @@ extern "C" {
 /* Opaque handle — do not dereference in C */
 typedef struct HegelTestCase hegel_testcase;
 
-/* ---- Per-case setup ---- */
+/* ---- Per-case setup and teardown ---- */
 
 /* Register a function called before each test case (fork and nofork).
 ** Use this to reset global state in the library under test (e.g., RNG
@@ -39,6 +39,56 @@ typedef struct HegelTestCase hegel_testcase;
 */
 void hegel_set_case_setup (void (*setup_fn)(void));
 
+/* Register a function called after each test case, the partner of
+** hegel_set_case_setup: it releases what a case leaves behind outside the
+** case's own memory (the library under test's global state, malloc'd
+** memory, files, child processes), however the case ended.  Pass NULL to
+** clear.  One hook per process, read when a case ends.
+**
+** When: once per test case, on every orderly end of the test function —
+** it returned, HEGEL_ASSERT / hegel_fail failed it, hegel_assume
+** discarded it, the engine stopped it (overrun), or it was a health
+** failure.  Also when the setup hook itself ended the case that way.
+**
+** Where: in the process that ran the test function.  Under the fork
+** runners that is the case's child (whatever the teardown does to the
+** child's memory goes with the child; it matters for what outlives a
+** process), under the nofork runners the runner itself.  Never in a
+** HEGEL_ISOLATED block's child.
+**
+** When not: a crash or a timeout kills the process, and no teardown
+** runs in it.  Under the fork runners that is the whole case: what such
+** a case left outside its process is still there for the next one (so a
+** setup hook that clears leftovers is the robust half of the pair).
+** Under the nofork runners a crash or timeout inside a HEGEL_ISOLATED
+** block kills the block's child only: the case fails in the runner, and
+** the teardown runs there.  (A crash outside a block ends the run.)
+**
+** Order, at the end of a case:
+**   1. a state machine's teardown (hegel_state_machine_new), when the
+**      driver runs it: every case under the nofork runners, only the
+**      cases that ran to their end under the fork runners (a failure, a
+**      discard or an overrun ends the child without it);
+**   2. this function;
+**   3. the case's hegel_alloc blocks are freed — so it may still read
+**      them;
+**   4. the verdict goes to the engine.  Under the fork runners the
+**      teardown is inside the case's deadline (timeout_ms): if it hangs
+**      or crashes, the case is a timeout or a crash, whatever the test
+**      function's own result was.
+**
+** What it may not do: the case is over when it runs, and its verdict is
+** settled.  It gets no test case; a draw or any other engine call, a
+** failed HEGEL_ASSERT, hegel_fail and hegel_assume inside it are health
+** failures (the run stops with a message).  Check properties in the
+** test function.  hegel_health_fail is allowed: it stops the run.
+**
+** Example (a library with a global handle table):
+**   static void myTeardown (void) { lib_close_all (); }
+**   hegel_set_case_teardown (myTeardown);
+*/
+void hegel_set_case_teardown (void (*teardown_fn)(void));
+
 /* Fork mode for the fork runners (hegel_run_test*, suites, stateful):
 **   HEGEL_FORK_FAST  (default) each case is a fork of the runner.  Cheap,
 **                    but the child inherits the runner's heap, which differs
@@ -50,6 +100,13 @@ void hegel_set_case_setup (void (*setup_fn)(void));
 **                    main() is re-run with output muted up to the run being
 **                    tested, so it must reach the same runs in the same
 **                    order every time.  Linux only; ~1 exec per case.
+**                    What main() does before the run, each child does
+**                    again: a MAP_SHARED | MAP_ANONYMOUS mapping made there
+**                    is a new one in the child, not the runner's, and a
+**                    file named after getpid () is another file.  To share
+**                    memory with the cases, map a descriptor the child
+**                    inherits and pass its number in the environment (as
+**                    tests/selftest/selftest_shared.h does).
 ** HEGEL_C_FORK=fast|clean in the environment overrides this. */
 typedef enum { HEGEL_FORK_FAST = 0, HEGEL_FORK_CLEAN = 1 } hegel_fork_mode;
 void hegel_set_fork_mode (hegel_fork_mode mode);
@@ -139,8 +196,14 @@ typedef struct {
 ** HEGEL_OFF is no deadline; any other value is milliseconds.
 ** HEGEL_C_TIMEOUT_MS in the environment overrides the option, with 0 for
 ** no deadline — for a slow machine, an ASan build or a debugger session,
-** with no rebuild.  The runners without options (hegel_run_test, the
-** suite, the state machine runners) use the environment or the default.
+** with no rebuild.  A profile registered with hegel_register_profile
+** carries its timeout_ms: a run that leaves the field at 0 takes the one
+** of the profile it starts from (`profile`, else the default profile
+** named by hegel_set_default_profile or HEGEL_DEFAULT_PROFILE), HEGEL_OFF
+** included.  So, lowest to highest: the default, the profile, the run's
+** own field, HEGEL_C_TIMEOUT_MS.  The runners without options
+** (hegel_run_test, the suite, the state machine runners) use the
+** environment, the default profile's or the default.
 **
 ** Cost and limits:
 **   - Every execution that hangs costs the whole timeout, and shrinking a
@@ -271,8 +334,13 @@ typedef struct {
 ** '-' and '_'; not `base` or `default`), process-wide, replacing an
 ** earlier registration.  The snapshot starts from opts->profile (NULL:
 ** the default profile) with the environment applied, then opts->settings
-** and the typed fields, as a run would; runner-owned fields
-** (report_multiple, the test location) are not part of a profile.
+** and the typed fields, as a run would.  timeout_ms is part of it too
+** (hegel-c keeps it next to the engine's snapshot, see "Timeouts": the
+** options' own, else the one of the profile they start from; a
+** hegel.toml profile has none, and one that is the default only through
+** hegel.toml's `default =` or CI detection is not seen).  The other
+** runner-owned fields (report_multiple, the test location) are not part
+** of a profile.
 ** Registering does not change runs by itself: name the profile in
 ** hegel_run_options.profile, or make it the default.  Returns 0, or 1
 ** with a message on stderr (bad name, bad settings).  Call it before the
@@ -387,6 +455,65 @@ int hegel_draw_regex (hegel_testcase * tc, const char * pattern,
 #define HEGEL__DRAW_BOOL_0() hegel_draw_bool ((tc))
 #define HEGEL_DRAW_BOOL(...) HEGEL__DISPATCH (HEGEL__DRAW_BOOL, __VA_ARGS__)
 
+/* ---- Float draws with options ----
+**
+** hegel_draw_float / hegel_draw_double with the engine's four float
+** switches.  Zero fields are the plain draws, choice for choice (the same
+** values for a seed, the same shrinking), and so is a NULL `opts`.
+**
+**   allow_nan       The draw may give NaN (about one draw in 60).  Only
+**                   with both ends unbounded (min_val = -INFINITY, max_val
+**                   = INFINITY): NaN is in no range.  The plain draws
+**                   never give one.
+**   allow_infinity  0: as the plain draws, an infinite bound is a value
+**                   the draw may give ([0, INFINITY] gives INFINITY about
+**                   one draw in 40).  HEGEL_OFF: never an infinity; an
+**                   infinite bound then only means "no bound on this
+**                   side".  HEGEL_ON: the default said out loud, and a
+**                   health failure between two finite bounds.  (An int,
+**                   not a bool: `false` is 0, the default, not OFF.)
+**   exclude_min /   The bound itself is never drawn: the range starts at
+**   exclude_max     the next float (double for hegel_draw_double_with)
+**                   above min_val, or ends at the one below max_val, and
+**                   those two neighbours are drawn.  An excluded zero is
+**                   both zeros.  An excluded infinite bound excludes that
+**                   infinity (the other one stays, unless excluded too or
+**                   allow_infinity is HEGEL_OFF).
+**
+**     // p in (0, 1), for a function with poles at both ends
+**     double p = hegel_draw_double_with (tc, 0.0, 1.0,
+**                  &(hegel_float_options){ .exclude_min = true, .exclude_max = true });
+**     // any double at all: finite, +-inf, NaN
+**     double x = hegel_draw_double_with (tc, -INFINITY, INFINITY,
+**                  &(hegel_float_options){ .allow_nan = true });
+**     // any finite float
+**     float  f = hegel_draw_float_with (tc, -INFINITY, INFINITY,
+**                  &(hegel_float_options){ .allow_infinity = HEGEL_OFF });
+**
+** Health failures, with the engine's message: allow_nan with a finite
+** bound; HEGEL_ON with two finite bounds; exclusions that leave no value
+** (min_val == max_val, the two zeros, two neighbouring floats with both
+** excluded); HEGEL_OFF with min_val = INFINITY or max_val = -INFINITY; a
+** NaN bound; min_val > max_val.  And with ours: exclude_min on min_val =
+** INFINITY, exclude_max on max_val = -INFINITY (as hegel-rust's floats ();
+** the engine alone would draw the excluded infinity).
+**
+** Shrinking is the plain draws' within what the options leave: toward the
+** simplest value allowed (1 in (0, 100]), a finite value before an
+** infinity, an infinity before NaN.  See tests/selftest/test_float_options.c,
+** test_float_shrink.c, test_float_misuse.c. */
+typedef struct {
+  bool allow_nan;       /* NaN too; both ends must be unbounded                */
+  int  allow_infinity;  /* HEGEL_ON / HEGEL_OFF; 0: on when an end is unbounded */
+  bool exclude_min;     /* min_val itself is never drawn                       */
+  bool exclude_max;     /* max_val itself is never drawn                       */
+} hegel_float_options;
+
+float  hegel_draw_float_with  (hegel_testcase * tc, float min_val, float max_val,
+                               const hegel_float_options * opts);
+double hegel_draw_double_with (hegel_testcase * tc, double min_val, double max_val,
+                               const hegel_float_options * opts);
+
 /* ---- Value draws: dates, times, UUIDs, IP addresses, emails, URLs, domains ----
 **
 ** The engine's own generators for common value types: each is ONE draw
@@ -474,6 +601,792 @@ int hegel_draw_domain (hegel_testcase * tc, int max_length, char * buf, int capa
 ** (hegel_alloc: freed when the case ends, or earlier with hegel_free),
 ** never truncated, never NULL. */
 char * hegel_draw_url_alloc (hegel_testcase * tc);
+
+/* ---- Temporal draws: options, instants, UTC offsets, durations, calendar spans ----
+**
+** Options for the date / time / datetime draws above, and four more
+** value types of the engine.  Options are structs whose zero fields mean
+** the default (NULL = all defaults), so `hegel_draw_date_with (tc, lo,
+** hi, NULL)` is `hegel_draw_date (tc, lo, hi)`: same choices, same
+** shrinking.  Bad arguments (inverted bounds, a mask or precision that
+** leaves no value in the bounds, an unknown precision) are health
+** failures carrying the engine's message, as for the draws above; the
+** hegel_validate_* functions below ask the same question without
+** drawing. */
+
+/* Weekday and month masks of a date draw: OR the days and months to
+** allow.  0 = every one (so an empty set can't be asked for). */
+#define HEGEL_WEEKDAY_MONDAY     (1u << 0)
+#define HEGEL_WEEKDAY_TUESDAY    (1u << 1)
+#define HEGEL_WEEKDAY_WEDNESDAY  (1u << 2)
+#define HEGEL_WEEKDAY_THURSDAY   (1u << 3)
+#define HEGEL_WEEKDAY_FRIDAY     (1u << 4)
+#define HEGEL_WEEKDAY_SATURDAY   (1u << 5)
+#define HEGEL_WEEKDAY_SUNDAY     (1u << 6)
+
+#define HEGEL_MONTH_JANUARY      (1u << 0)
+#define HEGEL_MONTH_FEBRUARY     (1u << 1)
+#define HEGEL_MONTH_MARCH        (1u << 2)
+#define HEGEL_MONTH_APRIL        (1u << 3)
+#define HEGEL_MONTH_MAY          (1u << 4)
+#define HEGEL_MONTH_JUNE         (1u << 5)
+#define HEGEL_MONTH_JULY         (1u << 6)
+#define HEGEL_MONTH_AUGUST       (1u << 7)
+#define HEGEL_MONTH_SEPTEMBER    (1u << 8)
+#define HEGEL_MONTH_OCTOBER      (1u << 9)
+#define HEGEL_MONTH_NOVEMBER     (1u << 10)
+#define HEGEL_MONTH_DECEMBER     (1u << 11)
+
+typedef struct {
+  uint32_t weekdays;    /* HEGEL_WEEKDAY_* bits; 0 = every weekday */
+  uint32_t months;      /* HEGEL_MONTH_* bits; 0 = every month     */
+} hegel_date_options;
+
+/* hegel_draw_date restricted to the weekdays and months of *opts.  A
+** drawn day outside the masks is moved to the nearest allowed day in the
+** bounds, not rejected, and the draw shrinks toward the allowed day
+** nearest 2000-01-01 (or nearest the bound closest to it).  Bounds with
+** no allowed day in them are a health failure. */
+hegel_date hegel_draw_date_with (hegel_testcase * tc, const hegel_date * min,
+                                 const hegel_date * max, const hegel_date_options * opts);
+
+/* The unit the time part of a drawn time, datetime, timestamp or duration
+** is a whole number of. */
+#define HEGEL_PRECISION_NANOSECONDS   0u    /* the default */
+#define HEGEL_PRECISION_MICROSECONDS  1u
+#define HEGEL_PRECISION_MILLISECONDS  2u
+#define HEGEL_PRECISION_SECONDS       3u
+#define HEGEL_PRECISION_MINUTES       4u
+#define HEGEL_PRECISION_HOURS         5u
+
+typedef struct {
+  uint32_t precision;   /* HEGEL_PRECISION_*; 0 = nanoseconds */
+} hegel_time_options;
+
+/* hegel_draw_time / hegel_draw_datetime at a precision: every field
+** below it is 0 (at HEGEL_PRECISION_MINUTES, second and nanosecond are).
+** A time shrinks toward the first such time at or after min.  Bounds
+** with no value at the precision between them are a health failure. */
+hegel_time     hegel_draw_time_with     (hegel_testcase * tc, const hegel_time * min,
+                                         const hegel_time * max,
+                                         const hegel_time_options * opts);
+hegel_datetime hegel_draw_datetime_with (hegel_testcase * tc, const hegel_datetime * min,
+                                         const hegel_datetime * max,
+                                         const hegel_time_options * opts);
+
+/* An instant: `second`s since the Unix epoch (negative before 1970) and a
+** `nanosecond` 0..999999999 counted FORWARD from that second, so -1.5 s
+** is { -2, 500000000 }. */
+typedef struct {
+  int64_t  second;
+  uint32_t nanosecond;
+} hegel_timestamp;
+
+/* Draw an instant in [*min, *max].  NULL bounds: 0001-01-01T00:00:00Z
+** ({ -62135596800, 0 }) and 9999-12-31T23:59:59.999999999Z
+** ({ 253402300799, 999999999 }), the instants of hegel_draw_datetime's
+** defaults read as UTC; given bounds may reach years -999999..999999
+** (seconds -31619087596800..31494784780799).  At a precision the instant
+** is a whole number of that unit since the epoch.  Shrinks toward
+** 2000-01-01T00:00:00Z ({ 946684800, 0 }), or the nearest bound. */
+hegel_timestamp hegel_draw_timestamp      (hegel_testcase * tc, const hegel_timestamp * min,
+                                           const hegel_timestamp * max);
+hegel_timestamp hegel_draw_timestamp_with (hegel_testcase * tc, const hegel_timestamp * min,
+                                           const hegel_timestamp * max,
+                                           const hegel_time_options * opts);
+
+/* A UTC offset: `seconds` east of UT.  `known` is false for the unknown
+** offset (RFC 3339's "-00:00"), whose seconds are 0. */
+typedef struct {
+  int32_t seconds;
+  bool    known;
+} hegel_offset;
+
+#define HEGEL_OFFSET_MAX  93599             /* 25:59:59, the widest bound */
+
+/* What a drawn offset is a whole number of. */
+#define HEGEL_OFFSET_SECONDS        0u      /* the default: any offset in the bounds */
+#define HEGEL_OFFSET_MINUTES        1u
+#define HEGEL_OFFSET_QUARTER_HOURS  2u
+#define HEGEL_OFFSET_HOURS          3u
+
+typedef struct {
+  uint32_t granularity;     /* HEGEL_OFFSET_*; 0 = seconds                 */
+  bool     allow_unknown;   /* the draw may give the unknown offset too    */
+} hegel_offset_options;
+
+/* Draw a UTC offset in [min_seconds, max_seconds], each within
+** +-HEGEL_OFFSET_MAX.  Shrinks to a known offset, then toward 0 or the
+** nearest bound. */
+hegel_offset hegel_draw_offset      (hegel_testcase * tc, int32_t min_seconds,
+                                     int32_t max_seconds);
+hegel_offset hegel_draw_offset_with (hegel_testcase * tc, int32_t min_seconds,
+                                     int32_t max_seconds, const hegel_offset_options * opts);
+
+/* A signed duration: `seconds` plus `nanoseconds` of the SAME sign, the
+** latter within +-999999999, so -1.5 s is { -1, -500000000 } (a
+** hegel_timestamp splits the other way). */
+typedef struct {
+  int64_t seconds;
+  int32_t nanoseconds;
+} hegel_duration;
+
+/* Draw a duration in [*min, *max].  NULL bounds: { INT64_MIN, -999999999 }
+** and { INT64_MAX, 999999999 }, every duration the type holds.  Shrinks
+** toward zero, or the nearest bound. */
+hegel_duration hegel_draw_duration      (hegel_testcase * tc, const hegel_duration * min,
+                                         const hegel_duration * max);
+hegel_duration hegel_draw_duration_with (hegel_testcase * tc, const hegel_duration * min,
+                                         const hegel_duration * max,
+                                         const hegel_time_options * opts);
+
+/* A calendar span ("1 year, 2 months and 3 days"): one signed count per
+** unit.  Not the structural spans of hegel_start_span. */
+typedef struct {
+  int64_t years;
+  int64_t months;
+  int64_t weeks;
+  int64_t days;
+  int64_t hours;
+  int64_t minutes;
+  int64_t seconds;
+  int64_t milliseconds;
+  int64_t microseconds;
+  int64_t nanoseconds;
+} hegel_span;
+
+/* The units a span draw gives a value to (the others stay 0). */
+#define HEGEL_SPAN_UNIT_YEARS         (1u << 0)
+#define HEGEL_SPAN_UNIT_MONTHS        (1u << 1)
+#define HEGEL_SPAN_UNIT_WEEKS         (1u << 2)
+#define HEGEL_SPAN_UNIT_DAYS          (1u << 3)
+#define HEGEL_SPAN_UNIT_HOURS         (1u << 4)
+#define HEGEL_SPAN_UNIT_MINUTES       (1u << 5)
+#define HEGEL_SPAN_UNIT_SECONDS       (1u << 6)
+#define HEGEL_SPAN_UNIT_MILLISECONDS  (1u << 7)
+#define HEGEL_SPAN_UNIT_MICROSECONDS  (1u << 8)
+#define HEGEL_SPAN_UNIT_NANOSECONDS   (1u << 9)
+#define HEGEL_SPAN_UNIT_ALL           0x3ffu
+
+/* How the signs of a span's units are drawn. */
+#define HEGEL_SPAN_SIGN_UNIFORM      0u     /* the default: one sign for every unit   */
+#define HEGEL_SPAN_SIGN_MIXED        1u     /* each unit signed on its own            */
+#define HEGEL_SPAN_SIGN_NONNEGATIVE  2u     /* no negative unit: every min must be >= 0 */
+
+/* What a span draw draws: the units in `units`, each within the bounds
+** min.<unit>..max.<unit> (inclusive, on the signed value).
+**
+**   hegel_span_spec s = { .units = HEGEL_SPAN_UNIT_DAYS | HEGEL_SPAN_UNIT_HOURS,
+**                         .min = { .days = -30, .hours = -23 },
+**                         .max = { .days =  30, .hours =  23 } };
+**   hegel_span v = hegel_draw_span (tc, &s);    // -30..30 days and -23..23 hours,
+**                                               // both of one sign (uniform)
+**
+** Under HEGEL_SPAN_SIGN_UNIFORM a negative span draws each unit within
+** [min, min (max, 0)] and a non-negative one within [max (min, 0), max],
+** so the bounds must leave a sign every unit admits.  A spec with no
+** unit, a bound on a unit `units` leaves out, min > max for a unit, an
+** unknown sign, or bounds the sign policy can't meet is a health
+** failure. */
+typedef struct {
+  uint32_t   units;     /* HEGEL_SPAN_UNIT_* bits: the units drawn */
+  uint32_t   sign;      /* HEGEL_SPAN_SIGN_*; 0 = uniform          */
+  hegel_span min, max;  /* bounds of the units in `units`          */
+} hegel_span_spec;
+
+/* Draw a calendar span.  NULL spec: every unit within +-INT64_MAX, one
+** sign.  Shrinks toward the zero span, or the nearest value to 0 in each
+** unit's bounds. */
+hegel_span hegel_draw_span (hegel_testcase * tc, const hegel_span_spec * spec);
+
+/* ---- Validators: would the draw accept these arguments? ----
+**
+** hegel_validate_X (tc, <the arguments of hegel_draw_X_with>, why,
+** capacity) makes the checks that draw makes, and nothing else: no draw,
+** no choice, nothing recorded.  true = the draw accepts them.  false =
+** the draw would abort the run as a health failure, and `why` (when
+** capacity > 0) holds the reason the draw would give, NUL-terminated,
+** truncated to capacity - 1 bytes ("" when true).  Pass NULL, 0 to only
+** get the answer.
+**
+** The use: bounds or options that are themselves drawn or computed.
+**
+**   hegel_assume (tc, hegel_validate_date (tc, &lo, &hi, &fridays, NULL, 0));
+**   hegel_date d = hegel_draw_date_with (tc, &lo, &hi, &fridays);
+**
+** They are requests like the draws (the engine answers), so they need a
+** test case and can't be called inside HEGEL_ISOLATED. */
+bool hegel_validate_date      (hegel_testcase * tc, const hegel_date * min,
+                               const hegel_date * max, const hegel_date_options * opts,
+                               char * why, int capacity);
+bool hegel_validate_time      (hegel_testcase * tc, const hegel_time * min,
+                               const hegel_time * max, const hegel_time_options * opts,
+                               char * why, int capacity);
+bool hegel_validate_datetime  (hegel_testcase * tc, const hegel_datetime * min,
+                               const hegel_datetime * max, const hegel_time_options * opts,
+                               char * why, int capacity);
+bool hegel_validate_timestamp (hegel_testcase * tc, const hegel_timestamp * min,
+                               const hegel_timestamp * max, const hegel_time_options * opts,
+                               char * why, int capacity);
+bool hegel_validate_offset    (hegel_testcase * tc, int32_t min_seconds, int32_t max_seconds,
+                               const hegel_offset_options * opts, char * why, int capacity);
+bool hegel_validate_duration  (hegel_testcase * tc, const hegel_duration * min,
+                               const hegel_duration * max, const hegel_time_options * opts,
+                               char * why, int capacity);
+bool hegel_validate_span      (hegel_testcase * tc, const hegel_span_spec * spec,
+                               char * why, int capacity);
+
+/* ---- Formatters: the engine's canonical text of a temporal value ----
+**
+** The text every Hegel frontend prints these values as (and the text of
+** the "Draw N:" lines of the draws in this section):
+**
+**   date       2024-03-10; years outside 0..9999 get a sign and six
+**              digits: +010000-01-01, -000001-12-31
+**   time       02:30:00, or 02:30:00.5 (the nanoseconds as a fraction,
+**              trailing zeros dropped) when they aren't 0
+**   datetime   2024-03-10T02:30:00
+**   timestamp  the UTC datetime and Z: 1969-12-31T23:59:58.5Z
+**   offset     +05:30, -00:44:30 (seconds only when not 0), +00:00;
+**              the unknown offset is -00:00
+**   duration   ISO 8601 hours, minutes, seconds: PT1H30M5.5S, -PT0.5S,
+**              PT24H (no day unit), PT0S
+**   span       the units that aren't 0, largest first: 1y 2mo 3d (suffixes
+**              y mo w d h m s ms µs ns; µ is U+00B5, two bytes of UTF-8);
+**              0s for the zero span; one leading - when no unit is
+**              positive (-3d 4h is -3 days and -4 hours), a sign on every
+**              unit when they differ (+1y -2mo)
+**
+** Same contract as hegel_draw_text: a NUL-terminated string in buf,
+** truncated to capacity - 1 bytes, the length written returned (0 if
+** capacity < 1).  HEGEL_FORMAT_MAX bytes hold any value of any of the
+** seven types.  A value is never refused: a field outside its range is
+** printed as it stands (month 13 as 13), except a nanosecond field above
+** 999999999, whose fraction comes out wrong (1000000000 prints as .1),
+** and a duration of two signs, printed as its sum ({ 5, -500000000 } as
+** PT4.5S).  The text of a value a draw returned is always right.
+**
+** Requests like the draws: they need a test case and can't be called
+** inside HEGEL_ISOLATED (format before the block, hegel_note the text). */
+#define HEGEL_FORMAT_MAX 256
+
+int hegel_format_date      (hegel_testcase * tc, hegel_date value, char * buf, int capacity);
+int hegel_format_time      (hegel_testcase * tc, hegel_time value, char * buf, int capacity);
+int hegel_format_datetime  (hegel_testcase * tc, hegel_datetime value, char * buf,
+                            int capacity);
+int hegel_format_timestamp (hegel_testcase * tc, hegel_timestamp value, char * buf,
+                            int capacity);
+int hegel_format_offset    (hegel_testcase * tc, hegel_offset value, char * buf, int capacity);
+int hegel_format_duration  (hegel_testcase * tc, hegel_duration value, char * buf,
+                            int capacity);
+int hegel_format_span      (hegel_testcase * tc, const hegel_span * value, char * buf,
+                            int capacity);
+
+/* ---- Fault pause (Antithesis) ----
+**
+** Inside Antithesis (https://antithesis.com/), ask the fault injector to
+** stand down between the two calls, so that a check observes the system
+** under test without a fault landing in the middle of it.  Everywhere
+** else both are no-ops: the engine runs the program the environment
+** variable ANTITHESIS_FAULT_CONTROL names, with --pause and --unpause,
+** and does nothing when it is unset.
+**
+**   hegel_pause_faults (tc);
+**   HEGEL_ASSERT (replicas_agree (cluster), "replicas diverged");
+**   hegel_unpause_faults (tc);
+**
+** Pauses nest (only the outermost pair reaches the injector), and a test
+** case that ends inside one (a failed assert, a crash, a timeout) is
+** resumed when it ends.  hegel_unpause_faults with no pause before it,
+** or a fault-control program that fails, is a health failure.  For a
+** stateful invariant, declare it with hegel_state_machine_add_invariant_with
+** and .pause_faults instead.  Requests like the draws: not inside
+** HEGEL_ISOLATED (pause before the block). */
+void hegel_pause_faults   (hegel_testcase * tc);
+void hegel_unpause_faults (hegel_testcase * tc);
+
+/* ---- Time zones: zone names, zoned datetimes, zone queries ----
+**
+** The engine bundles the IANA time zone database (hegel_tzdb_version
+** names the release) and draws from it: a zone name, or a wall-clock
+** time in a zone together with what that zone makes of it (the offset,
+** the instant, whether the clocks skipped or repeated it).  The queries
+** below ask the same data directly, so a test can check a library
+** against it; "Zone sources" further down replaces the bundled data with
+** the data the code under test uses.
+**
+** Strings: a zone name or an abbreviation the engine hands out is a
+** string owned by the test case (hegel_alloc: valid until the case ends,
+** never truncated, never NULL), since a truncated name would be another
+** zone; text meant to be read (a version, a formatted value) goes to a
+** caller buffer, as with hegel_draw_text and the formatters above.
+**
+** Everything here that takes a test case is a request like the draws:
+** it can't be called inside HEGEL_ISOLATED.  Bad arguments (an unknown
+** zone name, inverted bounds, a spec that allows no zone, a zone source
+** handle that names no source) are health failures carrying the engine's
+** message. */
+
+/* A zone source, by handle: { 0 } is the process's default source (the
+** bundled database unless hegel_set_default_zone_source set another).
+** See "Zone sources" below for the others. */
+typedef struct { int64_t id; } hegel_zone_source;
+
+/* The feature tags of a zone (hegel_zone_info.tags), from its data. */
+#define HEGEL_TIMEZONE_TAG_FIXED           (1u << 0)   /* no offset change after 1970          */
+#define HEGEL_TIMEZONE_TAG_WHOLE_HOUR      (1u << 1)   /* every offset after 1970 in whole hours */
+#define HEGEL_TIMEZONE_TAG_FRACTIONAL      (1u << 2)   /* some offset after 1970 has minutes   */
+#define HEGEL_TIMEZONE_TAG_SECONDS         (1u << 3)   /* some offset in its history has seconds */
+#define HEGEL_TIMEZONE_TAG_DST             (1u << 4)   /* a yearly pair of one-hour transitions */
+#define HEGEL_TIMEZONE_TAG_DST_OTHER       (1u << 5)   /* daylight saving of another size      */
+#define HEGEL_TIMEZONE_TAG_MULTI           (1u << 6)   /* more than two changes in some year   */
+#define HEGEL_TIMEZONE_TAG_BASE_CHANGE     (1u << 7)   /* a change of standard offset          */
+#define HEGEL_TIMEZONE_TAG_MIDNIGHT        (1u << 8)   /* a transition at local midnight       */
+#define HEGEL_TIMEZONE_TAG_SPANS_MIDNIGHT  (1u << 9)   /* a gap or fold across local midnight  */
+#define HEGEL_TIMEZONE_TAG_WHOLE_DAY       (1u << 10)  /* a skipped or doubled whole day       */
+#define HEGEL_TIMEZONE_TAG_SAME_OFFSET     (1u << 11)  /* a transition that keeps the offset   */
+#define HEGEL_TIMEZONE_TAG_UNDEFINED       (1u << 12)  /* the -00 offset (Factory, Etc/Unknown) */
+#define HEGEL_TIMEZONE_TAG_LINK            (1u << 13)  /* a link to another zone's data        */
+#define HEGEL_TIMEZONE_TAG_LEGACY          (1u << 14)  /* a legacy name (EST5EDT, US/Eastern)  */
+#define HEGEL_TIMEZONE_TAG_INVERTED_SIGN   (1u << 15)  /* Etc/GMT+5, where +5 means UTC-5      */
+
+/* Which zone names a draw may give.  All zero (or NULL): every name of
+** the default source, link names (Asia/Calcutta) included, legacy names
+** (EST5EDT) and Etc/Unknown left out.
+**   names / n_names  an explicit list, each name exactly as the source
+**                    spells it, or "Etc/Unknown"; no_links and legacy
+**                    don't apply to it.  NULL = no list (names with
+**                    n_names 0 is an empty list: a health failure)
+**   no_links         leave link names out
+**   legacy           include legacy names
+**   unknown          include Etc/Unknown, the zone with a known instant
+**                    and an unknown offset (its civil time is read as UTC)
+**   opaque           accept a listed name the source lacks: an opaque
+**                    zone, one only the code under test knows, drawn like
+**                    any other and evaluated like Etc/Unknown
+**   source           the zone source the names come from, and whose data
+**                    a zoned datetime is drawn against ({ 0 } = the default)
+** A listed name the source lacks (without `opaque`), or flags that leave
+** no name, are a health failure. */
+typedef struct {
+  const char * const * names;
+  size_t               n_names;
+  bool                 no_links;
+  bool                 legacy;
+  bool                 unknown;
+  bool                 opaque;
+  hegel_zone_source    source;
+} hegel_timezone_spec;
+
+/* Draw a zone name.  Half the draws are uniform over the allowed names,
+** half weighted by the zones' tags, so a zone with a rare feature turns
+** up in a short run.  Shrinks down the rank ladder (hegel_zone_info.rank)
+** to UTC when it is allowed.  Returns a case-owned string. */
+char * hegel_draw_timezone (hegel_testcase * tc, const hegel_timezone_spec * spec);
+
+/* How a wall-clock time maps to instants in a zone. */
+#define HEGEL_TIMEZONE_KIND_UNIQUE  0u    /* exactly one instant           */
+#define HEGEL_TIMEZONE_KIND_GAP     1u    /* none: the clocks skipped it   */
+#define HEGEL_TIMEZONE_KIND_FOLD    2u    /* two: the clocks repeated it   */
+
+/* What a zoned draw does with a wall time the clocks skipped ... */
+#define HEGEL_IMAGINARY_ALLOW  0u   /* the default: draw it, as kind GAP                    */
+#define HEGEL_IMAGINARY_AVOID  1u   /* never: redrawn, or moved past the gap when replayed  */
+/* ... and which instant it means by one they repeated. */
+#define HEGEL_AMBIGUOUS_BOTH     0u   /* the default: either, by a drawn fold  */
+#define HEGEL_AMBIGUOUS_EARLIER  1u
+#define HEGEL_AMBIGUOUS_LATER    2u
+
+/* The bounds and policies of a zoned datetime draw (all zero or NULL:
+** any wall time from 0001-01-01T00:00:00 to 9999-12-31T23:59:59.999999999
+** in the drawn zone, nanoseconds, gaps allowed, both folds).
+**   civil_min / civil_max      bounds on the wall clock of whatever zone
+**                              is drawn; a NULL end is the default's.
+**                              They may reach years -999999..999999
+**   instant_min / instant_max  bounds on the instant instead; a NULL end
+**                              is hegel_draw_timestamp's.  Bounds of both
+**                              kinds are a health failure
+**   precision                  HEGEL_PRECISION_*: the time of day is a
+**                              whole number of that unit
+**   imaginary, ambiguous       HEGEL_IMAGINARY_*, HEGEL_AMBIGUOUS_*
+** Bounds with no value at the precision, and bounds in which no allowed
+** zone has a value, are health failures; a drawn zone with no value in
+** bounds where another has one (instant bounds at a precision of minutes
+** or hours, bounds inside a gap under HEGEL_IMAGINARY_AVOID) discards
+** the test case, like a failed hegel_assume. */
+typedef struct {
+  const hegel_datetime *  civil_min;
+  const hegel_datetime *  civil_max;
+  const hegel_timestamp * instant_min;
+  const hegel_timestamp * instant_max;
+  uint32_t                precision;
+  uint32_t                imaginary;
+  uint32_t                ambiguous;
+} hegel_zoned_spec;
+
+/* A wall-clock time in a zone, resolved against that zone's data. */
+typedef struct {
+  const char *    zone;           /* the zone's name; a case-owned string            */
+  hegel_datetime  civil;          /* the wall-clock time                             */
+  hegel_offset    offset;         /* in force at `timestamp`; unknown (and 0) for
+                                  ** Etc/Unknown and for an opaque zone              */
+  uint32_t        kind;           /* HEGEL_TIMEZONE_KIND_*                           */
+  bool            fold;           /* a repeated wall time: the later instant is
+                                  ** meant; false for a unique or skipped one        */
+  int32_t         offset_before;  /* for a gap or fold, the offsets before and       */
+  int32_t         offset_after;   /* after the transition; offset.seconds otherwise  */
+  hegel_timestamp timestamp;      /* the instant: the unique one, the one `fold`
+                                  ** picks, or for a gap the wall time read with
+                                  ** offset_before (so past the gap)                 */
+} hegel_zoned_datetime;
+
+/* Draw a zone allowed by `zones` (NULL = any, as hegel_draw_timezone),
+** then a wall-clock time in it within `spec` (NULL = the defaults), then
+** the fold when that time is ambiguous.  About one draw in twenty aims
+** within a second, an hour or a day of a transition of the zone or of an
+** instant every zone targets (the epoch, 2000-01-01, the 32-bit limits),
+** which is how gaps, both folds and the boundary instants are reached.
+** Shrinks down the zone ladder, then toward 2000-01-01T00:00 within the
+** bounds, preferring a unique wall time to a repeated one.
+**
+** To build a value of the library under test, use `civil`, the zone name
+** and `fold` (or `timestamp` for a gap), not the offsets: a library with
+** another release of the database then disagrees on what the value
+** means, never on whether it exists. */
+hegel_zoned_datetime hegel_draw_zoned_datetime (hegel_testcase * tc,
+                                                const hegel_timezone_spec * zones,
+                                                const hegel_zoned_spec * spec);
+
+/* The same draw in a zone the test names (one it chose its own way: an
+** earlier draw, a table): only the wall time and the fold are drawn.
+** `zone` is a name `source` knows, exactly as it spells it, or
+** "Etc/Unknown"; any other is a health failure (never an opaque zone).
+** A zone with no value in the bounds discards the test case. */
+hegel_zoned_datetime hegel_draw_zoned_datetime_for_zone (hegel_testcase * tc,
+                                                         hegel_zone_source source,
+                                                         const char * zone,
+                                                         const hegel_zoned_spec * spec);
+
+/* Validators, as hegel_validate_date and the others above: would the
+** draw accept these arguments?  hegel_validate_timezone builds the set of
+** allowed names (asking the source, so a loader may run);
+** hegel_validate_zoned_datetime checks both specs, each on its own (that
+** some allowed zone has a value in the bounds is only known to the draw). */
+bool hegel_validate_timezone       (hegel_testcase * tc, const hegel_timezone_spec * spec,
+                                    char * why, int capacity);
+bool hegel_validate_zoned_datetime (hegel_testcase * tc, const hegel_timezone_spec * zones,
+                                    const hegel_zoned_spec * spec, char * why, int capacity);
+
+/* The engine's text of a zoned datetime, in the form of RFC 9557, and the
+** text of its "Draw N:" line: the civil datetime as hegel_format_datetime
+** gives it, the offset as hegel_format_offset does (Z in Etc/Unknown,
+** -00:00 in an opaque zone), the zone in brackets, then [gap] for a
+** skipped wall time, [fold=0] or [fold=1] for a repeated one:
+**   2024-03-10T01:30:00-05:00[America/New_York]
+**   2024-03-10T02:30:00-04:00[America/New_York][gap]
+**   2024-11-03T01:30:00-05:00[America/New_York][fold=1]
+**   2000-01-01T00:00:00Z[Etc/Unknown]
+** What is printed is value->civil, offset, fold, kind and zone.  Buffer
+** contract of the formatters above; HEGEL_FORMAT_MAX bytes hold any value
+** in a zone of the bundled database.  A `kind` that is none of
+** HEGEL_TIMEZONE_KIND_*, or a NULL zone, is a health failure. */
+int hegel_format_zoned_datetime (hegel_testcase * tc, const hegel_zoned_datetime * value,
+                                 char * buf, int capacity);
+
+/* ---- Zone queries: what a zone source knows, without drawing ----
+**
+** Each exists in two forms: plain (the process's default source) and
+** _in (a given source; { 0 } = the default).  A query may run the
+** source's loader. */
+
+/* The IANA release of the bundled database, e.g. "2026e" (buffer
+** contract of hegel_draw_text). */
+int hegel_tzdb_version (hegel_testcase * tc, char * buf, int capacity);
+
+/* What a source knows about a name.  Any string may be asked about. */
+typedef struct {
+  bool         known;         /* the source knows the name (or it is Etc/Unknown);
+                              ** the other fields are 0 / "" when it does not  */
+  bool         is_link;       /* the name is a link to primary_name             */
+  uint16_t     rank;          /* its place on the shrink ladder: UTC is 0, every
+                              ** name of the bundled database has its own rank,
+                              ** other names share the rank after those, and
+                              ** Etc/Unknown has UINT16_MAX                     */
+  uint32_t     tags;          /* HEGEL_TIMEZONE_TAG_* bits                      */
+  const char * primary_name;  /* the zone whose data applies: the link's target,
+                              ** or the name itself; a case-owned string        */
+} hegel_zone_info;
+
+hegel_zone_info hegel_timezone_info    (hegel_testcase * tc, const char * name);
+hegel_zone_info hegel_timezone_info_in (hegel_testcase * tc, hegel_zone_source source,
+                                        const char * name);
+
+/* A wall-clock time classified against a zone and resolved to an instant
+** under the rule every library's default agrees on. */
+typedef struct {
+  uint32_t        kind;           /* HEGEL_TIMEZONE_KIND_*                          */
+  int32_t         offset_before;  /* for a gap or fold, the offsets before and      */
+  int32_t         offset_after;   /* after the transition; offset.seconds otherwise */
+  hegel_offset    offset;         /* in force at `timestamp` (for a gap,
+                                  ** offset_after); unknown only in Etc/Unknown     */
+  hegel_timestamp timestamp;      /* the unique instant; for a gap the wall time
+                                  ** read with offset_before; for a fold the
+                                  ** EARLIER instant (the later one is
+                                  ** timestamp + offset_before - offset_after)      */
+} hegel_zone_resolution;
+
+/* `name` must be one the source knows, or "Etc/Unknown", and `civil` a
+** real datetime whose instant is in range: health failures otherwise
+** (ask hegel_timezone_info first when the name may be unknown). */
+hegel_zone_resolution hegel_timezone_resolve    (hegel_testcase * tc, const char * name,
+                                                 hegel_datetime civil);
+hegel_zone_resolution hegel_timezone_resolve_in (hegel_testcase * tc, hegel_zone_source source,
+                                                 const char * name, hegel_datetime civil);
+
+/* The offset a zone has in force at an instant. */
+typedef struct {
+  hegel_offset offset;         /* unknown only in Etc/Unknown                       */
+  bool         is_dst;         /* the database's DST flag; informational            */
+  const char * abbreviation;   /* "EST", "+0530"; "-00" in Etc/Unknown; a
+                               ** case-owned string                                 */
+} hegel_zone_offset;
+
+/* `name` as for hegel_timezone_resolve; `at` within years -999999..999999. */
+hegel_zone_offset hegel_timezone_offset_at    (hegel_testcase * tc, const char * name,
+                                               hegel_timestamp at);
+hegel_zone_offset hegel_timezone_offset_at_in (hegel_testcase * tc, hegel_zone_source source,
+                                               const char * name, hegel_timestamp at);
+
+/* ---- Zone sources: the zone data of the code under test ----
+**
+** A zone source is a set of zone names with their data (transitions and
+** the rule after them), given to the engine so that draws and queries
+** classify wall times as the library under test will: its release of
+** the database, its own zones, or zones made up for the test.  A spec
+** names one (hegel_timezone_spec.source), or it becomes the process's
+** default (hegel_set_default_zone_source).
+**
+**   static hegel_zone_source tz;
+**
+**   static void prop (hegel_testcase * tc)
+**   {
+**     hegel_timezone_spec zones = { .source = tz };
+**     hegel_zoned_datetime z = hegel_draw_zoned_datetime (tc, &zones, NULL);
+**     ...
+**   }
+**
+**   int main (void)
+**   {
+**     tz = hegel_zone_source_new ();
+**     hegel_zone_source_add_tzif (tz, "Europe/Paris", bytes, n);    // a file's contents
+**     hegel_zone_source_add_link (tz, "Europe/Monaco", "Europe/Paris");
+**     hegel_run_test (prop);
+**   }
+**
+** WHERE AND WHEN.  A source is built OUTSIDE test cases, in main () before
+** the run, and lives in the process that owns the engine: the test
+** binary's own process, which in fork mode is the parent of every test
+** case.  The handle is a number (sources are numbered 1, 2, ... in the
+** order hegel_zone_source_new made them), and the number is what a test
+** case sends with its draws and queries.  So:
+**   - the functions of this section that take no test case (new, free,
+**     add_*, declare, set_loader, set_version,
+**     hegel_set_default_zone_source) are refused inside a test case, a
+**     health failure: build every source first.  A source's data may still
+**     arrive late, through a loader;
+**   - an oracle's and a loader's callbacks run in that process, never in a
+**     forked test case: what they write to globals is seen by main (), and
+**     by test bodies only in nofork mode.  Inside one, don't draw, assert,
+**     assume or call hegel_fail (the engine is waiting for the callback
+**     to return; hegel-c aborts the process): report a failure with
+**     hegel_zone_callback_error and a nonzero return;
+**   - under HEGEL_FORK_CLEAN the re-executed child runs main () again, and
+**     these functions then do nothing there but hand out the same numbers
+**     (they return success, and no callback runs): the parent's sources
+**     are the ones used.  main () must therefore create its sources in the
+**     same order every time, and must not let a failure of one of these
+**     calls decide which runs it starts.
+**
+** The functions return 0, or 1 after printing the engine's reason on
+** stderr (hegel_register_profile's convention). */
+
+/* A new, empty source; { 0 } (and a message) if the engine can't be loaded. */
+hegel_zone_source hegel_zone_source_new (void);
+
+/* The bundled database as a source, for a spec or a query when the
+** default is another source.  It can't be changed or freed. */
+hegel_zone_source hegel_zone_source_bundled (void);
+
+/* Release a source made by hegel_zone_source_new (its table of names and
+** its loader; the engine keeps zone data for the life of the process).
+** Its number is not reused: using it afterwards is a health failure.
+** Refused while the source is the process's default. */
+int hegel_zone_source_free (hegel_zone_source source);
+
+/* Add zone `name` (not empty, not "Etc/Unknown") from the contents of a
+** TZif file (RFC 9636, version 2 or later), such as
+** /usr/share/zoneinfo/Europe/Paris.  Data added for a name replaces what
+** the source had for it. */
+int hegel_zone_source_add_tzif (hegel_zone_source source, const char * name,
+                                const uint8_t * bytes, size_t len);
+
+/* A local time type: an offset, its DST flag and its abbreviation. */
+typedef struct {
+  int32_t      utoff;          /* seconds east of UT, under two days in magnitude */
+  bool         is_dst;         /* informational (hegel_zone_offset.is_dst)        */
+  const char * abbreviation;   /* "EST"; NULL = ""                                */
+} hegel_zone_type;
+
+/* From `instant` (Unix seconds) on, `type` is in force. */
+typedef struct {
+  int64_t         instant;
+  hegel_zone_type type;
+} hegel_zone_transition;
+
+/* What a zone has in force after its last transition. */
+#define HEGEL_ZONE_AFTER_HOLD   0u   /* the last type (or the initial one), for ever      */
+#define HEGEL_ZONE_AFTER_RULE   1u   /* the yearly rule of hegel_zone_data                */
+#define HEGEL_ZONE_AFTER_INFER  2u   /* a yearly rule inferred from the last two years of
+                                     ** transitions (the last type held if they show none) */
+
+/* How a rule names its day (the forms of a POSIX TZ string). */
+#define HEGEL_ZONE_RULE_DAY_JULIAN          0u   /* Jn: day 1..365, February 29 never counted */
+#define HEGEL_ZONE_RULE_DAY_ZERO_BASED      1u   /* n: day 0..365, February 29 counted        */
+#define HEGEL_ZONE_RULE_DAY_MONTH_WEEK_DAY  2u   /* Mm.w.d                                    */
+
+/* When a yearly transition happens: `time` seconds (within +-167 hours)
+** after local midnight of the day named, in the offset in force before it. */
+typedef struct {
+  uint32_t kind;      /* HEGEL_ZONE_RULE_DAY_*                                   */
+  uint16_t day;       /* the day of the year, for the Julian and zero-based forms */
+  uint8_t  month;     /* Mm.w.d: 1..12                                           */
+  uint8_t  week;      /* Mm.w.d: 1..5, 5 = the last                              */
+  uint8_t  weekday;   /* Mm.w.d: 0..6, 0 = SUNDAY (HEGEL_WEEKDAY_* count
+                      ** from Monday)                                            */
+  int32_t  time;
+} hegel_zone_rule_date;
+
+/* A zone's data as fields, the model of a TZif file:
+**
+**   static const hegel_zone_transition tr[] = {
+**     { 1700000000, { 7200, true, "XDT" } },    // an hour forward ...
+**     { 1710000000, { 3600, false, "XST" } },   // ... and back
+**   };
+**   hegel_zone_data d = { .initial = { 3600, false, "XST" },
+**                         .transitions = tr, .n_transitions = 2 };
+**   hegel_zone_source_add_zone (tz, "Test/X", &d);
+*/
+typedef struct {
+  hegel_zone_type               initial;        /* in force before the first transition */
+  const hegel_zone_transition * transitions;    /* strictly ascending by instant        */
+  size_t                        n_transitions;
+  uint32_t                      after;          /* HEGEL_ZONE_AFTER_*; 0 = hold         */
+  /* HEGEL_ZONE_AFTER_RULE: the standard type and, when has_dst, the
+  ** daylight type in force from dst_start to dst_end each year.  The rule
+  ** must have the last transition's type in force at that transition. */
+  hegel_zone_type               standard;
+  bool                          has_dst;
+  hegel_zone_type               dst;
+  hegel_zone_rule_date          dst_start, dst_end;
+  /* HEGEL_ZONE_AFTER_INFER: the last year the transitions cover. */
+  int32_t                       last_year;
+} hegel_zone_data;
+
+int hegel_zone_source_add_zone (hegel_zone_source source, const char * name,
+                                const hegel_zone_data * data);
+
+/* An offset oracle: a library that answers "what is the offset at this
+** instant" without exposing its tables.  hegel_zone_source_add_oracle
+** probes it over the years first_year..last_year, during the call and
+** never after, into explicit transitions:
+**   offset_at        the type in force at `instant` (Unix seconds), written
+**                    to *out; the abbreviation must stay valid until the
+**                    next call of the oracle.  Required
+**   next_transition  the first instant after `after` at which the type
+**                    changes: *found = true and *instant set, or *found
+**                    left false when it never changes again.  NULL = find
+**                    the transitions by sampling offset_at once a day
+**                    and bisecting (two changes within a day are missed)
+**   ctx              passed to both
+**   after            HEGEL_ZONE_AFTER_HOLD or HEGEL_ZONE_AFTER_INFER (the
+**                    range must then span two years)
+** Both return 0, or anything else to fail the add (see
+** hegel_zone_callback_error).  Before first_year the type at its start
+** holds. */
+typedef int (*hegel_zone_offset_fn) (int64_t instant, hegel_zone_type * out, void * ctx);
+typedef int (*hegel_zone_next_transition_fn) (int64_t after, bool * found, int64_t * instant,
+                                              void * ctx);
+
+typedef struct {
+  hegel_zone_offset_fn          offset_at;
+  hegel_zone_next_transition_fn next_transition;
+  void *                        ctx;
+  int32_t                       first_year;
+  int32_t                       last_year;
+  uint32_t                      after;
+} hegel_zone_oracle;
+
+int hegel_zone_source_add_oracle (hegel_zone_source source, const char * name,
+                                  const hegel_zone_oracle * oracle);
+
+/* Make `name` a link to `target`, whose data then applies to both.  The
+** target need not be known yet. */
+int hegel_zone_source_add_link (hegel_zone_source source, const char * name,
+                                const char * target);
+
+/* Declare names the source knows whose data its loader supplies later,
+** so that they can be drawn before any is loaded.  A name the source
+** already has keeps what it has. */
+int hegel_zone_source_declare (hegel_zone_source source, const char * const * names,
+                               size_t n_names);
+
+/* A loader supplies the data of a name the source lacks the first time a
+** draw or a query needs it: called with the source, the name and `ctx`,
+** it adds that name's zone or link with hegel_zone_source_add_* /
+** _declare on `source` (the only source, and the only functions of this
+** section, it may use), or adds nothing when it does not know the name,
+** which the source then remembers as unknown.  It returns 0, or anything
+** else to fail the draw or query as a health failure (see
+** hegel_zone_callback_error); a failed hegel_zone_source_add_* inside it
+** has already recorded its reason, so `return hegel_zone_source_add_tzif
+** (...)` is a complete loader.  A declared name is loaded when it is
+** first drawn against or queried, an undeclared one when a spec's list
+** or a query names it.
+**
+** `release`, when not NULL, is called with `ctx` once, when the engine
+** drops the loader: replaced or removed by a later set_loader (NULL
+** `loader` removes it), or the source freed.  A source that is still
+** the default when the process exits is never released. */
+typedef int (*hegel_zone_loader_fn) (hegel_zone_source source, const char * name, void * ctx);
+
+int hegel_zone_source_set_loader (hegel_zone_source source, hegel_zone_loader_fn loader,
+                                  void * ctx, void (*release) (void * ctx));
+
+/* Inside an oracle's or a loader's callback: the message the engine
+** reports when the callback then returns nonzero (without one it reports
+** the value returned).  The message must be UTF-8. */
+void hegel_zone_callback_error (const char * message);
+
+/* Record which release of its database a source holds ("2025b"). */
+int hegel_zone_source_set_version (hegel_zone_source source, const char * version);
+
+/* Make `source` the process's default: the one { 0 } stands for in every
+** later draw and query.  { 0 } restores the bundled database. */
+int hegel_set_default_zone_source (hegel_zone_source source);
+
+/* Reading a source back, from a test case (requests, like the queries).
+** hegel_zone_source_version: what hegel_zone_source_set_version recorded
+** ("" if nothing), the bundled release for the bundled database (buffer
+** contract of hegel_draw_text).  hegel_zone_source_name_count: how many
+** names the source knows (given data or declared; links and legacy names
+** included).  hegel_zone_source_name: the index-th of them, in ascending
+** byte order, as a case-owned string; an index past the last is a health
+** failure.  Ask hegel_timezone_info_in what each one is. */
+int    hegel_zone_source_version    (hegel_testcase * tc, hegel_zone_source source,
+                                     char * buf, int capacity);
+size_t hegel_zone_source_name_count (hegel_testcase * tc, hegel_zone_source source);
+char * hegel_zone_source_name       (hegel_testcase * tc, hegel_zone_source source,
+                                     size_t index);
 
 /* ---- Test suite ---- */
 
@@ -563,9 +1476,60 @@ int hegel_state_machine_add_rule_with_precondition (
     bool (*precondition_fn) (const void * state),
     void (*rule_fn)         (void * state, hegel_testcase * tc));
 
+/* Add a rule with options (zero fields = defaults; NULL is
+** hegel_state_machine_add_rule):
+**   weight        How often the engine picks the rule relative to the
+**                 others: each step picks among the rules enabled at that
+**                 point with probability proportional to their weights.
+**                 0 = 1.0, the weight of every rule added without one, so
+**                 { .weight = 3 } is three times a plain rule's.  Finite
+**                 and positive: a negative, NaN or infinite weight is a
+**                 health failure when the machine runs (the engine's
+**                 message names the rule and the weight).
+**   precondition  As hegel_state_machine_add_rule_with_precondition's
+**                 (NULL = always applicable).
+**
+** Use a weight instead of registering one rule under several names.  It
+** is a hint, not a distribution (hegel-rust says the same of its
+** `#[rule(weight = w)]`): swarm testing still disables a random subset of
+** the rules for whole stretches of a case, whatever their weights, and a
+** disabled rule is not picked.  Measured on libhegel 0.53.5 with two
+** always-applicable rules at 9:1 (tests/selftest/test_stateful_weights.c):
+** where both were enabled the heavy one got 80% to 87% of the picks (48%
+** to 53% unweighted), but only 54% to 66% of all the steps of a run (48%
+** to 61% unweighted).  With more rules the shift over a run is larger:
+** one rule at 10 among four went from about a quarter of the steps to
+** about 40%.  Shrinking does not look at weights: a failing sequence
+** shrinks to the same steps with or without them. */
+typedef struct {
+  double weight;                                /* 0 = 1.0 */
+  bool (*precondition) (const void * state);    /* NULL = none */
+} hegel_rule_options;
+
+int hegel_state_machine_add_rule_with (
+    hegel_state_machine * sm, const char * name,
+    void (*rule_fn) (void * state, hegel_testcase * tc),
+    const hegel_rule_options * opts);
+
 int hegel_state_machine_add_invariant (
     hegel_state_machine * sm, const char * name,
     void (*invariant_fn) (const void * state, hegel_testcase * tc));
+
+/* Add an invariant with options (zero fields = defaults; NULL is
+** hegel_state_machine_add_invariant):
+**   pause_faults  every check of this invariant (initial state, after
+**                 each rule, final state) runs between hegel_pause_faults
+**                 and hegel_unpause_faults, so inside Antithesis no fault
+**                 lands in the middle of it; resumed too when the check
+**                 fails.  No effect outside Antithesis. */
+typedef struct {
+  bool pause_faults;
+} hegel_invariant_options;
+
+int hegel_state_machine_add_invariant_with (
+    hegel_state_machine * sm, const char * name,
+    void (*invariant_fn) (const void * state, hegel_testcase * tc),
+    const hegel_invariant_options * opts);
 
 /* Run the state machine for n_cases, each case in a forked child (a
 ** crash in a rule body is a shrinkable failure); exit(1) on failure. */

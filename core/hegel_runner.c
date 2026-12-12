@@ -213,6 +213,11 @@ void hegel_set_fork_mode (hegel_fork_mode mode)
   g_fork_mode = mode;
 }
 
+int hegel__clean_child_replaying (void)
+{
+  return g_clean.active;
+}
+
 static hegel_fork_mode fork_mode (void)
 {
   const char * e = getenv ("HEGEL_C_FORK");
@@ -280,6 +285,7 @@ static int clean_child_run (uint64_t index, void (*test_fn)(hegel_testcase *))
   if (hegel__case_setup) hegel__case_setup ();
   test_fn (&tc);
   if (tc.cleanup) tc.cleanup (tc.cleanup_arg);
+  hegel__case_teardown_run (&tc);
   hegel__alloc_release (&tc, 0);
   fflush (NULL);
   hegel__send_terminal (tc.req_fd, tc.stop_seen ? HEGEL_OP_STOPPED : HEGEL_OP_DONE);
@@ -348,8 +354,10 @@ static void run_case_forked (hegel_case_srv * srv, void (*test_fn)(hegel_testcas
     if (hegel__case_setup) hegel__case_setup ();
     test_fn (&tc);
     if (tc.cleanup) tc.cleanup (tc.cleanup_arg);
+    hegel__case_teardown_run (&tc);
     /* Before the verdict, as in nofork mode.  An escape (_exit) skips
-    ** this: the process is going, and its heap with it. */
+    ** this (hegel__escape runs the case teardown itself): the process is
+    ** going, and its heap with it. */
     hegel__alloc_release (&tc, 0);
     fflush (NULL);
     hegel__send_terminal (tc.req_fd, tc.stop_seen ? HEGEL_OP_STOPPED : HEGEL_OP_DONE);
@@ -409,8 +417,9 @@ static void run_case_inproc (hegel_case_srv * srv, void (*test_fn)(hegel_testcas
     tc.cleanup = NULL;
     fn (tc.cleanup_arg);
   }
-  /* After the cleanup hook: a stateful teardown may still read blocks
-  ** its rules hung on the state. */
+  hegel__case_teardown_run (&tc);
+  /* After the cleanup hook and the case teardown: a stateful teardown may
+  ** still read blocks its rules hung on the state. */
   hegel__alloc_release (&tc, 0);
   tc.recursive = NULL;
 
@@ -581,10 +590,64 @@ static int reproduce_target (uint64_t * run, const char ** blob, size_t * len)
   return 1;
 }
 
+/* ---- What a registered profile carries besides engine settings ----
+**
+** The engine's profile is a snapshot of engine settings; timeout_ms is
+** hegel-c's own, so hegel_register_profile keeps it here, by name.  A run
+** finds it through the profile it starts from: opts->profile, else the
+** default profile as far as hegel-c can name it: hegel_set_default_profile,
+** then HEGEL_DEFAULT_PROFILE, in the engine's order.  A registered profile
+** that is the default only through hegel.toml's `default =` or the
+** engine's CI detection is not seen (hegel-c reads neither). */
+
+typedef struct {
+  char *  name;
+  int64_t timeout_ms;                         /* 0: the profile sets none */
+} profile_extra;
+
+static profile_extra * g_profile_extras;
+static size_t          g_n_profile_extras;
+static char *          g_default_profile;     /* hegel_set_default_profile's, or NULL */
+
+static const char * profile_of (const hegel_run_options * o)
+{
+  if (o->profile && strcmp (o->profile, "default") != 0) return o->profile;
+  if (g_default_profile) return g_default_profile;
+  const char * e = getenv ("HEGEL_DEFAULT_PROFILE");
+  return e && *e ? e : NULL;
+}
+
+/* timeout_ms as these options resolve it without the environment: their
+** own, else their profile's; 0 = neither sets one. */
+static int64_t options_timeout_ms (const hegel_run_options * o)
+{
+  if (o->timeout_ms) return o->timeout_ms;
+  const char * name = profile_of (o);
+  for (size_t i = 0; name && i < g_n_profile_extras; i++)
+    if (strcmp (g_profile_extras[i].name, name) == 0) return g_profile_extras[i].timeout_ms;
+  return 0;
+}
+
+static void profile_extra_set (const char * name, int64_t timeout_ms)
+{
+  for (size_t i = 0; i < g_n_profile_extras; i++)
+    if (strcmp (g_profile_extras[i].name, name) == 0) {
+      g_profile_extras[i].timeout_ms = timeout_ms;
+      return;
+    }
+  g_profile_extras = realloc (g_profile_extras,
+                              (g_n_profile_extras + 1) * sizeof *g_profile_extras);
+  if (!g_profile_extras) abort ();
+  profile_extra * x = &g_profile_extras[g_n_profile_extras ++];
+  x->name = strdup (name);
+  if (!x->name) abort ();
+  x->timeout_ms = timeout_ms;
+}
+
 /* The per-case deadline of a run, in ms (0 = none): HEGEL_C_TIMEOUT_MS if
 ** set (as with HEGEL_C_FORK, the environment wins, so a slow machine or a
 ** debugger session needs no rebuild), else the run option, else the
-** default. */
+** profile's, else the default. */
 static int64_t case_timeout_ms (const hegel_run_options * o)
 {
   const char * e = getenv ("HEGEL_C_TIMEOUT_MS");
@@ -599,8 +662,9 @@ static int64_t case_timeout_ms (const hegel_run_options * o)
     }
     return v;
   }
-  if (o->timeout_ms < 0) return 0;            /* HEGEL_OFF */
-  return o->timeout_ms ? o->timeout_ms : HEGEL_DEFAULT_TIMEOUT_MS;
+  int64_t ms = options_timeout_ms (o);
+  if (ms < 0) return 0;                       /* HEGEL_OFF */
+  return ms ? ms : HEGEL_DEFAULT_TIMEOUT_MS;
 }
 
 /* Every run goes through here: numbered, and its result recorded so a
@@ -779,11 +843,14 @@ int hegel_register_profile (const char * name, const hegel_run_options * opts)
     fprintf (stderr, "hegel-c: hegel_register_profile: NULL name\n");
     return 1;
   }
-  hg_settings * s = settings_from_options (e, opts ? opts : &defaults);
+  if (!opts) opts = &defaults;
+  hg_settings * s = settings_from_options (e, opts);
   if (!s) return 1;
   int rc = e->settings_register_profile (e->ctx, HG_STR_Z (name), s);
   if (rc != HG_OK)
     fprintf (stderr, "hegel-c: hegel_register_profile (\"%s\"): %s\n", name, hg_last_error (e));
+  else   /* a whole snapshot, as the engine's: the timeout these options resolve to */
+    profile_extra_set (name, options_timeout_ms (opts));
   e->settings_free (e->ctx, s);
   return rc != HG_OK;
 }
@@ -799,6 +866,8 @@ int hegel_set_default_profile (const char * name)
              hg_last_error (e));
     return 1;
   }
+  free (g_default_profile);
+  g_default_profile = *name ? strdup (name) : NULL;
   return 0;
 }
 

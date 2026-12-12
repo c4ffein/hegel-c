@@ -15,6 +15,7 @@
 
 #include <inttypes.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,21 @@ int64_t hegel__case_timeout_ms = 0;
 void hegel_set_case_setup (void (*setup_fn)(void))
 {
   hegel__case_setup = setup_fn;
+}
+
+static void (*case_teardown)(void) = NULL;
+
+void hegel_set_case_teardown (void (*teardown_fn)(void))
+{
+  case_teardown = teardown_fn;
+}
+
+void hegel__case_teardown_run (hegel_testcase * tc)
+{
+  if (!case_teardown || tc->teardown) return;
+  tc->teardown = 1;
+  case_teardown ();
+  tc->teardown = 2;
 }
 
 /* ---- Pipe IO ---- */
@@ -152,16 +168,44 @@ static int terminal_op (int code)
   }
 }
 
+/* A zone-source callback (hegel_server.c, "Zone sources") runs under an
+** engine call: the engine can't be re-entered for the test case, and a
+** longjmp out would cross its frames.  A callback that tries is a broken
+** test setup with no safe way back, so the process ends (as hegel_fail
+** outside a test case does). */
+static void zone_callback_abort (const char * what)
+{
+  fprintf (stderr, "hegel-c: a zone-source callback (a loader, an oracle) tried to %s: it may "
+           "only add to its source and return (hegel_zone_callback_error and a nonzero return "
+           "report a failure)\n", what);
+  abort ();
+}
+
 /* Escape from the test body with `code`.  In a forked body every code
 ** except ASSUME-inside-a-rule means "send terminal message and exit";
 ** in nofork it's a longjmp to whichever handler applies. */
 void hegel__escape (hegel_testcase * tc, int code)
 {
+  if (hegel__zone_callback) zone_callback_abort ("fail, assume or stop the test case");
+
+  /* The case teardown runs when the case's verdict is settled: nothing
+  ** it does may change it, only a health failure may stop the run. */
+  if (tc->teardown == 1 && code != HEGEL_ESC_HEALTH) {
+    snprintf (hegel__fail_msg, sizeof hegel__fail_msg,
+              "hegel-c: the case teardown (hegel_set_case_teardown) failed an assertion, "
+              "called hegel_fail or assumed: the test case is over when it runs, so it may "
+              "only clean up — check in the test body");
+    code = HEGEL_ESC_HEALTH;
+  }
+
   /* Rule-level catch: ASSUME inside a stateful rule returns control to
   ** the stateful loop in both modes. */
   if (tc->rule_escape && code == HEGEL_ESC_ASSUME) longjmp (*tc->rule_escape, code);
 
   if (tc->mode == HEGEL_TC_CHILD || tc->mode == HEGEL_TC_ISO) {
+    /* The body's own process ends here (an isolated block's child never
+    ** ran the body: its parent runs the teardown). */
+    if (tc->mode == HEGEL_TC_CHILD) hegel__case_teardown_run (tc);
     fflush (NULL);  /* _exit discards stdio buffers */
     hegel__send_terminal (tc->req_fd, terminal_op (code));
     _exit (0);
@@ -196,6 +240,7 @@ void hegel__send (hegel_testcase * tc, uint8_t op, const void * payload, uint32_
 int hegel__call (hegel_testcase * tc, uint8_t op, const void * payload, uint32_t len,
                  hegel_buf * resp, int raw)
 {
+  if (hegel__zone_callback) zone_callback_abort ("draw or query");
   if (tc->iso_site || tc->mode == HEGEL_TC_ISO) {
     char msg[512];
     snprintf (msg, sizeof msg,
@@ -204,6 +249,9 @@ int hegel__call (hegel_testcase * tc, uint8_t op, const void * payload, uint32_t
               op, tc->iso_site ? tc->iso_site : "?");
     escape_health (tc, msg);
   }
+  if (tc->teardown == 1)
+    escape_health (tc, "hegel-c: engine call from the case teardown (hegel_set_case_teardown): "
+                       "the test case is over when it runs — no draws or engine queries there");
 
   hegel_buf scratch;
   hegel__buf_init (&scratch);
@@ -353,13 +401,33 @@ size_t hegel_draw_usize (hegel_testcase * tc, size_t min_val, size_t max_val)
   return (size_t)hegel_draw_u64 (tc, min_val, max_val);
 }
 
-static double draw_floating (hegel_testcase * tc, double min, double max, uint32_t width)
+/* The plain draws (o == NULL) send HEGEL_OP_DRAW_FLOAT; with options it is
+** HEGEL_OP_DRAW_FLOAT_WITH, the same payload with the options after the
+** width.  Both answer one f64. */
+static double draw_floating (hegel_testcase * tc, double min, double max, uint32_t width,
+                             const hegel_float_options * o)
 {
   if (!tc->silent) tc->draw_count++;
-  struct __attribute__ ((packed)) { double min, max; uint32_t width; } p = { min, max, width };
+  struct __attribute__ ((packed)) float_req {
+    double min, max;
+    uint32_t width;
+    uint8_t allow_nan;
+    int8_t allow_infinity;
+    uint8_t exclude_min, exclude_max;
+  } p = { min, max, width, 0, 0, 0, 0 };
+  uint32_t len = offsetof (struct float_req, allow_nan);
+  uint8_t op = HEGEL_OP_DRAW_FLOAT;
+  if (o) {
+    p.allow_nan = o->allow_nan;
+    p.allow_infinity = (int8_t) (o->allow_infinity > 0 ? 1 : o->allow_infinity < 0 ? -1 : 0);
+    p.exclude_min = o->exclude_min;
+    p.exclude_max = o->exclude_max;
+    len = sizeof p;
+    op = HEGEL_OP_DRAW_FLOAT_WITH;
+  }
   hegel_buf r;
   hegel__buf_init (&r);
-  hegel__call (tc, HEGEL_OP_DRAW_FLOAT, &p, sizeof p, &r, 0);
+  hegel__call (tc, op, &p, len, &r, 0);
   double v = 0;
   if (r.len >= sizeof v) memcpy (&v, r.data, sizeof v);
   hegel__buf_free (&r);
@@ -369,12 +437,24 @@ static double draw_floating (hegel_testcase * tc, double min, double max, uint32
 
 float hegel_draw_float (hegel_testcase * tc, float min_val, float max_val)
 {
-  return (float)draw_floating (tc, (double)min_val, (double)max_val, 32);
+  return (float)draw_floating (tc, (double)min_val, (double)max_val, 32, NULL);
 }
 
 double hegel_draw_double (hegel_testcase * tc, double min_val, double max_val)
 {
-  return draw_floating (tc, min_val, max_val, 64);
+  return draw_floating (tc, min_val, max_val, 64, NULL);
+}
+
+float hegel_draw_float_with (hegel_testcase * tc, float min_val, float max_val,
+                             const hegel_float_options * opts)
+{
+  return (float)draw_floating (tc, (double)min_val, (double)max_val, 32, opts);
+}
+
+double hegel_draw_double_with (hegel_testcase * tc, double min_val, double max_val,
+                               const hegel_float_options * opts)
+{
+  return draw_floating (tc, min_val, max_val, 64, opts);
 }
 
 bool hegel_draw_bool (hegel_testcase * tc)
@@ -658,6 +738,854 @@ int hegel_draw_domain (hegel_testcase * tc, int max_length, char * buf, int capa
   ** as-is, which rejects them. */
   uint64_t m = max_length == 0 ? 255 : max_length < 0 ? 0 : (uint64_t) max_length;
   return draw_value_string (tc, HEGEL_OP_DRAW_DOMAIN, &m, sizeof m, buf, capacity);
+}
+
+/* ---- Temporal draws with options, validators, formatters ----
+**
+** Seven ops (HEGEL_OP_DRAW_DATE_WITH..DRAW_SPAN), each used three ways:
+** the draw sends the op with its arguments; the validator sends the same
+** arguments under HEGEL_OP_VALIDATE; the formatter sends a value, encoded
+** as the draw's response is, under HEGEL_OP_FORMAT.  So each type has one
+** args_* function (the draw's payload) and one put_ / take_ pair (the
+** value).  Values travel field by field, like dates and times. */
+
+static const hegel_timestamp default_min_timestamp = { -62135596800LL, 0 };
+static const hegel_timestamp default_max_timestamp = { 253402300799LL, 999999999 };
+static const hegel_duration  default_min_duration = { INT64_MIN, -999999999 };
+static const hegel_duration  default_max_duration = { INT64_MAX, 999999999 };
+
+static void put_timestamp (hegel_buf * b, const hegel_timestamp * v)
+{
+  HEGEL_BUF_PUT (b, v->second);
+  HEGEL_BUF_PUT (b, v->nanosecond);
+}
+
+static void put_offset (hegel_buf * b, const hegel_offset * v)
+{
+  uint8_t known = v->known;
+  HEGEL_BUF_PUT (b, v->seconds);
+  HEGEL_BUF_PUT (b, known);
+}
+
+static void put_duration (hegel_buf * b, const hegel_duration * v)
+{
+  HEGEL_BUF_PUT (b, v->seconds);
+  HEGEL_BUF_PUT (b, v->nanoseconds);
+}
+
+static void put_span (hegel_buf * b, const hegel_span * v)
+{
+  HEGEL_BUF_PUT (b, v->years);
+  HEGEL_BUF_PUT (b, v->months);
+  HEGEL_BUF_PUT (b, v->weeks);
+  HEGEL_BUF_PUT (b, v->days);
+  HEGEL_BUF_PUT (b, v->hours);
+  HEGEL_BUF_PUT (b, v->minutes);
+  HEGEL_BUF_PUT (b, v->seconds);
+  HEGEL_BUF_PUT (b, v->milliseconds);
+  HEGEL_BUF_PUT (b, v->microseconds);
+  HEGEL_BUF_PUT (b, v->nanoseconds);
+}
+
+static hegel_timestamp take_timestamp (const hegel_buf * r, size_t * off)
+{
+  hegel_timestamp v;
+  memset (&v, 0, sizeof v);
+  resp_take (r, off, &v.second, sizeof v.second);
+  resp_take (r, off, &v.nanosecond, sizeof v.nanosecond);
+  return v;
+}
+
+static hegel_offset take_offset (const hegel_buf * r, size_t * off)
+{
+  hegel_offset v;
+  uint8_t known = 0;
+  memset (&v, 0, sizeof v);
+  resp_take (r, off, &v.seconds, sizeof v.seconds);
+  resp_take (r, off, &known, sizeof known);
+  v.known = known != 0;
+  return v;
+}
+
+static hegel_duration take_duration (const hegel_buf * r, size_t * off)
+{
+  hegel_duration v;
+  memset (&v, 0, sizeof v);
+  resp_take (r, off, &v.seconds, sizeof v.seconds);
+  resp_take (r, off, &v.nanoseconds, sizeof v.nanoseconds);
+  return v;
+}
+
+static hegel_span take_span (const hegel_buf * r, size_t * off)
+{
+  hegel_span v;
+  memset (&v, 0, sizeof v);
+  resp_take (r, off, &v.years, sizeof v.years);
+  resp_take (r, off, &v.months, sizeof v.months);
+  resp_take (r, off, &v.weeks, sizeof v.weeks);
+  resp_take (r, off, &v.days, sizeof v.days);
+  resp_take (r, off, &v.hours, sizeof v.hours);
+  resp_take (r, off, &v.minutes, sizeof v.minutes);
+  resp_take (r, off, &v.seconds, sizeof v.seconds);
+  resp_take (r, off, &v.milliseconds, sizeof v.milliseconds);
+  resp_take (r, off, &v.microseconds, sizeof v.microseconds);
+  resp_take (r, off, &v.nanoseconds, sizeof v.nanoseconds);
+  return v;
+}
+
+/* The payload of each draw op (hegel_internal.h); NULL = the defaults. */
+
+static void args_date (hegel_buf * p, const hegel_date * min, const hegel_date * max,
+                       const hegel_date_options * o)
+{
+  uint32_t weekdays = o ? o->weekdays : 0, months = o ? o->months : 0;
+  put_date (p, min ? min : &default_min_date);
+  put_date (p, max ? max : &default_max_date);
+  HEGEL_BUF_PUT (p, weekdays);
+  HEGEL_BUF_PUT (p, months);
+}
+
+static void put_precision (hegel_buf * p, const hegel_time_options * o)
+{
+  uint32_t precision = o ? o->precision : HEGEL_PRECISION_NANOSECONDS;
+  HEGEL_BUF_PUT (p, precision);
+}
+
+static void args_time (hegel_buf * p, const hegel_time * min, const hegel_time * max,
+                       const hegel_time_options * o)
+{
+  put_time (p, min ? min : &default_min_time);
+  put_time (p, max ? max : &default_max_time);
+  put_precision (p, o);
+}
+
+static void args_datetime (hegel_buf * p, const hegel_datetime * min,
+                           const hegel_datetime * max, const hegel_time_options * o)
+{
+  put_date (p, min ? &min->date : &default_min_date);
+  put_time (p, min ? &min->time : &default_min_time);
+  put_date (p, max ? &max->date : &default_max_date);
+  put_time (p, max ? &max->time : &default_max_time);
+  put_precision (p, o);
+}
+
+static void args_timestamp (hegel_buf * p, const hegel_timestamp * min,
+                            const hegel_timestamp * max, const hegel_time_options * o)
+{
+  put_timestamp (p, min ? min : &default_min_timestamp);
+  put_timestamp (p, max ? max : &default_max_timestamp);
+  put_precision (p, o);
+}
+
+static void args_offset (hegel_buf * p, int32_t min_seconds, int32_t max_seconds,
+                         const hegel_offset_options * o)
+{
+  uint32_t granularity = o ? o->granularity : HEGEL_OFFSET_SECONDS;
+  uint8_t allow_unknown = o && o->allow_unknown;
+  HEGEL_BUF_PUT (p, min_seconds);
+  HEGEL_BUF_PUT (p, max_seconds);
+  HEGEL_BUF_PUT (p, granularity);
+  HEGEL_BUF_PUT (p, allow_unknown);
+}
+
+static void args_duration (hegel_buf * p, const hegel_duration * min,
+                           const hegel_duration * max, const hegel_time_options * o)
+{
+  put_duration (p, min ? min : &default_min_duration);
+  put_duration (p, max ? max : &default_max_duration);
+  put_precision (p, o);
+}
+
+static void args_span (hegel_buf * p, const hegel_span_spec * spec)
+{
+  /* NULL: every unit within +-INT64_MAX, one sign (hegel-rust's spans ()). */
+  static const hegel_span_spec any = {
+    .units = HEGEL_SPAN_UNIT_ALL,
+    .min = { -INT64_MAX, -INT64_MAX, -INT64_MAX, -INT64_MAX, -INT64_MAX,
+             -INT64_MAX, -INT64_MAX, -INT64_MAX, -INT64_MAX, -INT64_MAX },
+    .max = { INT64_MAX, INT64_MAX, INT64_MAX, INT64_MAX, INT64_MAX,
+             INT64_MAX, INT64_MAX, INT64_MAX, INT64_MAX, INT64_MAX }
+  };
+  if (!spec) spec = &any;
+  HEGEL_BUF_PUT (p, spec->sign);
+  HEGEL_BUF_PUT (p, spec->units);
+  put_span (p, &spec->min);
+  put_span (p, &spec->max);
+}
+
+/* HEGEL_OP_VALIDATE / HEGEL_OP_FORMAT: `op` names the draw, `body` is
+** that draw's payload / value. */
+static void call_about (hegel_testcase * tc, uint8_t request, uint8_t op,
+                        const hegel_buf * body, hegel_buf * r)
+{
+  hegel_buf q;
+  hegel__buf_init (&q);
+  HEGEL_BUF_PUT (&q, op);
+  hegel__buf_put (&q, body->data, body->len);
+  hegel__call (tc, request, q.data, (uint32_t) q.len, r, 0);
+  hegel__buf_free (&q);
+}
+
+/* Would draw `op` accept the arguments in `p`?  Frees `p`. */
+static bool validate_args (hegel_testcase * tc, uint8_t op, hegel_buf * p, char * why,
+                           int capacity)
+{
+  hegel_buf r;
+  hegel__buf_init (&r);
+  call_about (tc, HEGEL_OP_VALIDATE, op, p, &r);
+  bool ok = resp_u8 (&r) != 0;
+  if (capacity > 0) {
+    size_t n = r.len > 1 ? r.len - 1 : 0;
+    if (n > (size_t) capacity - 1) n = (size_t) capacity - 1;
+    if (n) memcpy (why, r.data + 1, n);
+    why[n] = '\0';
+  }
+  hegel__buf_free (&r);
+  hegel__buf_free (p);
+  return ok;
+}
+
+/* The engine's text for the value in `v` (as draw `op` answers it). */
+static int format_value (hegel_testcase * tc, uint8_t op, const hegel_buf * v, char * buf,
+                         int capacity)
+{
+  hegel_buf r;
+  hegel__buf_init (&r);
+  call_about (tc, HEGEL_OP_FORMAT, op, v, &r);
+  int n = copy_out (&r, buf, capacity, 1);
+  hegel__buf_free (&r);
+  return n;
+}
+
+/* format_value for a public formatter: frees `v`. */
+static int format_owned (hegel_testcase * tc, uint8_t op, hegel_buf * v, char * buf,
+                         int capacity)
+{
+  int n = format_value (tc, op, v, buf, capacity);
+  hegel__buf_free (v);
+  return n;
+}
+
+/* Send draw `op` with the arguments in `p` (freed); the value comes back
+** in `r`, and is traced as the engine prints it (a second request, made
+** only for the few cases whose output is kept). */
+static void draw_temporal (hegel_testcase * tc, uint8_t op, hegel_buf * p, hegel_buf * r)
+{
+  if (!tc->silent) tc->draw_count++;
+  hegel__buf_init (r);
+  hegel__call (tc, op, p->data, (uint32_t) p->len, r, 0);
+  hegel__buf_free (p);
+  if (tc->capture && !tc->silent) {
+    char s[HEGEL_FORMAT_MAX];
+    format_value (tc, op, r, s, sizeof s);
+    trace (tc, "%s", s);
+  }
+}
+
+hegel_date hegel_draw_date_with (hegel_testcase * tc, const hegel_date * min,
+                                 const hegel_date * max, const hegel_date_options * opts)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_date (&p, min, max, opts);
+  draw_temporal (tc, HEGEL_OP_DRAW_DATE_WITH, &p, &r);
+  size_t off = 0;
+  hegel_date v = take_date (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_time hegel_draw_time_with (hegel_testcase * tc, const hegel_time * min,
+                                 const hegel_time * max, const hegel_time_options * opts)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_time (&p, min, max, opts);
+  draw_temporal (tc, HEGEL_OP_DRAW_TIME_WITH, &p, &r);
+  size_t off = 0;
+  hegel_time v = take_time (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_datetime hegel_draw_datetime_with (hegel_testcase * tc, const hegel_datetime * min,
+                                         const hegel_datetime * max,
+                                         const hegel_time_options * opts)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_datetime (&p, min, max, opts);
+  draw_temporal (tc, HEGEL_OP_DRAW_DATETIME_WITH, &p, &r);
+  size_t off = 0;
+  hegel_datetime v;
+  v.date = take_date (&r, &off);
+  v.time = take_time (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_timestamp hegel_draw_timestamp_with (hegel_testcase * tc, const hegel_timestamp * min,
+                                           const hegel_timestamp * max,
+                                           const hegel_time_options * opts)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_timestamp (&p, min, max, opts);
+  draw_temporal (tc, HEGEL_OP_DRAW_TIMESTAMP, &p, &r);
+  size_t off = 0;
+  hegel_timestamp v = take_timestamp (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_timestamp hegel_draw_timestamp (hegel_testcase * tc, const hegel_timestamp * min,
+                                      const hegel_timestamp * max)
+{
+  return hegel_draw_timestamp_with (tc, min, max, NULL);
+}
+
+hegel_offset hegel_draw_offset_with (hegel_testcase * tc, int32_t min_seconds,
+                                     int32_t max_seconds, const hegel_offset_options * opts)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_offset (&p, min_seconds, max_seconds, opts);
+  draw_temporal (tc, HEGEL_OP_DRAW_OFFSET, &p, &r);
+  size_t off = 0;
+  hegel_offset v = take_offset (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_offset hegel_draw_offset (hegel_testcase * tc, int32_t min_seconds, int32_t max_seconds)
+{
+  return hegel_draw_offset_with (tc, min_seconds, max_seconds, NULL);
+}
+
+hegel_duration hegel_draw_duration_with (hegel_testcase * tc, const hegel_duration * min,
+                                         const hegel_duration * max,
+                                         const hegel_time_options * opts)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_duration (&p, min, max, opts);
+  draw_temporal (tc, HEGEL_OP_DRAW_DURATION, &p, &r);
+  size_t off = 0;
+  hegel_duration v = take_duration (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_duration hegel_draw_duration (hegel_testcase * tc, const hegel_duration * min,
+                                    const hegel_duration * max)
+{
+  return hegel_draw_duration_with (tc, min, max, NULL);
+}
+
+hegel_span hegel_draw_span (hegel_testcase * tc, const hegel_span_spec * spec)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_span (&p, spec);
+  draw_temporal (tc, HEGEL_OP_DRAW_SPAN, &p, &r);
+  size_t off = 0;
+  hegel_span v = take_span (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+bool hegel_validate_date (hegel_testcase * tc, const hegel_date * min, const hegel_date * max,
+                          const hegel_date_options * opts, char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_date (&p, min, max, opts);
+  return validate_args (tc, HEGEL_OP_DRAW_DATE_WITH, &p, why, capacity);
+}
+
+bool hegel_validate_time (hegel_testcase * tc, const hegel_time * min, const hegel_time * max,
+                          const hegel_time_options * opts, char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_time (&p, min, max, opts);
+  return validate_args (tc, HEGEL_OP_DRAW_TIME_WITH, &p, why, capacity);
+}
+
+bool hegel_validate_datetime (hegel_testcase * tc, const hegel_datetime * min,
+                              const hegel_datetime * max, const hegel_time_options * opts,
+                              char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_datetime (&p, min, max, opts);
+  return validate_args (tc, HEGEL_OP_DRAW_DATETIME_WITH, &p, why, capacity);
+}
+
+bool hegel_validate_timestamp (hegel_testcase * tc, const hegel_timestamp * min,
+                               const hegel_timestamp * max, const hegel_time_options * opts,
+                               char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_timestamp (&p, min, max, opts);
+  return validate_args (tc, HEGEL_OP_DRAW_TIMESTAMP, &p, why, capacity);
+}
+
+bool hegel_validate_offset (hegel_testcase * tc, int32_t min_seconds, int32_t max_seconds,
+                            const hegel_offset_options * opts, char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_offset (&p, min_seconds, max_seconds, opts);
+  return validate_args (tc, HEGEL_OP_DRAW_OFFSET, &p, why, capacity);
+}
+
+bool hegel_validate_duration (hegel_testcase * tc, const hegel_duration * min,
+                              const hegel_duration * max, const hegel_time_options * opts,
+                              char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_duration (&p, min, max, opts);
+  return validate_args (tc, HEGEL_OP_DRAW_DURATION, &p, why, capacity);
+}
+
+bool hegel_validate_span (hegel_testcase * tc, const hegel_span_spec * spec, char * why,
+                          int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_span (&p, spec);
+  return validate_args (tc, HEGEL_OP_DRAW_SPAN, &p, why, capacity);
+}
+
+int hegel_format_date (hegel_testcase * tc, hegel_date value, char * buf, int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_date (&v, &value);
+  return format_owned (tc, HEGEL_OP_DRAW_DATE_WITH, &v, buf, capacity);
+}
+
+int hegel_format_time (hegel_testcase * tc, hegel_time value, char * buf, int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_time (&v, &value);
+  return format_owned (tc, HEGEL_OP_DRAW_TIME_WITH, &v, buf, capacity);
+}
+
+int hegel_format_datetime (hegel_testcase * tc, hegel_datetime value, char * buf, int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_date (&v, &value.date);
+  put_time (&v, &value.time);
+  return format_owned (tc, HEGEL_OP_DRAW_DATETIME_WITH, &v, buf, capacity);
+}
+
+int hegel_format_timestamp (hegel_testcase * tc, hegel_timestamp value, char * buf,
+                            int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_timestamp (&v, &value);
+  return format_owned (tc, HEGEL_OP_DRAW_TIMESTAMP, &v, buf, capacity);
+}
+
+int hegel_format_offset (hegel_testcase * tc, hegel_offset value, char * buf, int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_offset (&v, &value);
+  return format_owned (tc, HEGEL_OP_DRAW_OFFSET, &v, buf, capacity);
+}
+
+int hegel_format_duration (hegel_testcase * tc, hegel_duration value, char * buf, int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_duration (&v, &value);
+  return format_owned (tc, HEGEL_OP_DRAW_DURATION, &v, buf, capacity);
+}
+
+int hegel_format_span (hegel_testcase * tc, const hegel_span * value, char * buf, int capacity)
+{
+  hegel_buf v;
+  hegel__buf_init (&v);
+  put_span (&v, value);
+  return format_owned (tc, HEGEL_OP_DRAW_SPAN, &v, buf, capacity);
+}
+
+/* ---- Antithesis fault pause ---- */
+
+void hegel_pause_faults (hegel_testcase * tc)
+{
+  hegel__call (tc, HEGEL_OP_PAUSE_FAULTS, NULL, 0, NULL, 0);
+}
+
+void hegel_unpause_faults (hegel_testcase * tc)
+{
+  hegel__call (tc, HEGEL_OP_UNPAUSE_FAULTS, NULL, 0, NULL, 0);
+}
+
+/* ---- Time zones: draws, validators, the zoned formatter, queries ----
+**
+** Three draw ops (HEGEL_OP_DRAW_TIMEZONE, DRAW_ZONED, DRAW_ZONED_FOR_ZONE)
+** on the pattern of the temporal ones: args_timezone and args_zoned are
+** the two specs' payloads, sent with the draw or under HEGEL_OP_VALIDATE;
+** a zoned value goes to HEGEL_OP_FORMAT as DRAW_ZONED answers it, the zone
+** name last.  A zone source is its handle's number and nothing more on
+** this side: the sources themselves are the server's (hegel_server.c,
+** "Zone sources"). */
+
+static void put_lstr (hegel_buf * b, const char * s);
+
+/* The bytes [p, p + n) as a C string owned by the test case. */
+static char * case_string (hegel_testcase * tc, const uint8_t * p, size_t n)
+{
+  char * s = hegel_alloc (tc, n + 1);   /* zeroed: the NUL is there */
+  if (n) memcpy (s, p, n);
+  return s;
+}
+
+/* hegel__call for a request that may be large (a list of zone names) and
+** may escape (STOP, ASSUME, a health failure): the payload is handed to
+** the test case first, so that a nofork escape does not leak it. */
+static void call_owned (hegel_testcase * tc, uint8_t op, hegel_buf * p, hegel_buf * r)
+{
+  uint32_t n = (uint32_t) p->len;
+  uint8_t * q = hegel_alloc (tc, p->len + 1);
+  if (n) memcpy (q, p->data, n);
+  hegel__buf_free (p);
+  hegel__call (tc, op, q, n, r, 0);
+  hegel_free (tc, q);
+}
+
+static void args_timezone (hegel_testcase * tc, hegel_buf * p, const hegel_timezone_spec * s)
+{
+  static const hegel_timezone_spec any;
+  if (!s) s = &any;
+  if (s->n_names && !s->names) {
+    hegel__buf_free (p);
+    escape_health (tc, "hegel-c: hegel_timezone_spec: n_names without names");
+  }
+  uint8_t flags = (uint8_t) ((s->no_links ? HEGEL_TZSPEC_NO_LINKS : 0)
+                             | (s->legacy ? HEGEL_TZSPEC_LEGACY : 0)
+                             | (s->unknown ? HEGEL_TZSPEC_UNKNOWN : 0)
+                             | (s->opaque ? HEGEL_TZSPEC_OPAQUE : 0)
+                             | (s->names ? HEGEL_TZSPEC_NAMES : 0));
+  uint32_t n = s->names ? (uint32_t) s->n_names : 0;
+  HEGEL_BUF_PUT (p, s->source.id);
+  HEGEL_BUF_PUT (p, flags);
+  HEGEL_BUF_PUT (p, n);
+  for (uint32_t i = 0; i < n; i++) {
+    if (!s->names[i]) {
+      hegel__buf_free (p);
+      escape_health (tc, "hegel-c: hegel_timezone_spec: a NULL zone name in names");
+    }
+    put_lstr (p, s->names[i]);
+  }
+}
+
+static void args_zoned (hegel_buf * p, const hegel_zoned_spec * s)
+{
+  static const hegel_zoned_spec any;
+  if (!s) s = &any;
+  /* Wall-clock bounds unless only instant bounds were given: no bound at
+  ** all means the wall-clock range of hegel_draw_datetime, not the
+  ** engine's (years -999999..999999).  Both kinds go through as given,
+  ** for the engine to refuse. */
+  bool instant = s->instant_min || s->instant_max;
+  bool civil = s->civil_min || s->civil_max || !instant;
+  uint8_t bounds = (uint8_t) ((civil ? 1 : 0) | (instant ? 2 : 0));
+  HEGEL_BUF_PUT (p, bounds);
+  put_date (p, s->civil_min ? &s->civil_min->date : &default_min_date);
+  put_time (p, s->civil_min ? &s->civil_min->time : &default_min_time);
+  put_date (p, s->civil_max ? &s->civil_max->date : &default_max_date);
+  put_time (p, s->civil_max ? &s->civil_max->time : &default_max_time);
+  put_timestamp (p, s->instant_min ? s->instant_min : &default_min_timestamp);
+  put_timestamp (p, s->instant_max ? s->instant_max : &default_max_timestamp);
+  HEGEL_BUF_PUT (p, s->precision);
+  HEGEL_BUF_PUT (p, s->imaginary);
+  HEGEL_BUF_PUT (p, s->ambiguous);
+}
+
+/* A "zoned" (hegel_internal.h) without its zone name, both ways. */
+static void put_zoned (hegel_buf * b, const hegel_zoned_datetime * v)
+{
+  uint8_t fold = v->fold;
+  put_date (b, &v->civil.date);
+  put_time (b, &v->civil.time);
+  put_offset (b, &v->offset);
+  HEGEL_BUF_PUT (b, fold);
+  HEGEL_BUF_PUT (b, v->kind);
+  HEGEL_BUF_PUT (b, v->offset_before);
+  HEGEL_BUF_PUT (b, v->offset_after);
+  put_timestamp (b, &v->timestamp);
+}
+
+static hegel_zoned_datetime take_zoned (const hegel_buf * r, size_t * off)
+{
+  hegel_zoned_datetime v;
+  uint8_t fold = 0;
+  memset (&v, 0, sizeof v);
+  v.civil.date = take_date (r, off);
+  v.civil.time = take_time (r, off);
+  v.offset = take_offset (r, off);
+  resp_take (r, off, &fold, sizeof fold);
+  v.fold = fold != 0;
+  resp_take (r, off, &v.kind, sizeof v.kind);
+  resp_take (r, off, &v.offset_before, sizeof v.offset_before);
+  resp_take (r, off, &v.offset_after, sizeof v.offset_after);
+  v.timestamp = take_timestamp (r, off);
+  return v;
+}
+
+/* "Draw N:" for a zoned datetime, as the engine prints it. */
+static void trace_zoned (hegel_testcase * tc, const hegel_zoned_datetime * v)
+{
+  if (!tc->capture || tc->silent) return;
+  char s[HEGEL_FORMAT_MAX];
+  hegel_format_zoned_datetime (tc, v, s, sizeof s);
+  trace (tc, "%s", s);
+}
+
+char * hegel_draw_timezone (hegel_testcase * tc, const hegel_timezone_spec * spec)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_timezone (tc, &p, spec);
+  if (!tc->silent) tc->draw_count++;
+  hegel__buf_init (&r);
+  call_owned (tc, HEGEL_OP_DRAW_TIMEZONE, &p, &r);
+  char * name = case_string (tc, r.data, r.len);
+  hegel__buf_free (&r);
+  trace (tc, "%s", name);
+  return name;
+}
+
+hegel_zoned_datetime hegel_draw_zoned_datetime (hegel_testcase * tc,
+                                                const hegel_timezone_spec * zones,
+                                                const hegel_zoned_spec * spec)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  args_timezone (tc, &p, zones);
+  args_zoned (&p, spec);
+  if (!tc->silent) tc->draw_count++;
+  hegel__buf_init (&r);
+  call_owned (tc, HEGEL_OP_DRAW_ZONED, &p, &r);
+  size_t off = 0;
+  hegel_zoned_datetime v = take_zoned (&r, &off);
+  v.zone = case_string (tc, r.data + (off < r.len ? off : r.len), off < r.len ? r.len - off : 0);
+  hegel__buf_free (&r);
+  trace_zoned (tc, &v);
+  return v;
+}
+
+hegel_zoned_datetime hegel_draw_zoned_datetime_for_zone (hegel_testcase * tc,
+                                                         hegel_zone_source source,
+                                                         const char * zone,
+                                                         const hegel_zoned_spec * spec)
+{
+  if (!zone) escape_health (tc, "hegel-c: hegel_draw_zoned_datetime_for_zone with a NULL zone");
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  HEGEL_BUF_PUT (&p, source.id);
+  put_lstr (&p, zone);
+  args_zoned (&p, spec);
+  if (!tc->silent) tc->draw_count++;
+  hegel__buf_init (&r);
+  call_owned (tc, HEGEL_OP_DRAW_ZONED_FOR_ZONE, &p, &r);
+  size_t off = 0;
+  hegel_zoned_datetime v = take_zoned (&r, &off);
+  v.zone = case_string (tc, (const uint8_t *) zone, strlen (zone));
+  hegel__buf_free (&r);
+  trace_zoned (tc, &v);
+  return v;
+}
+
+bool hegel_validate_timezone (hegel_testcase * tc, const hegel_timezone_spec * spec,
+                              char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_timezone (tc, &p, spec);
+  return validate_args (tc, HEGEL_OP_DRAW_TIMEZONE, &p, why, capacity);
+}
+
+bool hegel_validate_zoned_datetime (hegel_testcase * tc, const hegel_timezone_spec * zones,
+                                    const hegel_zoned_spec * spec, char * why, int capacity)
+{
+  hegel_buf p;
+  hegel__buf_init (&p);
+  args_timezone (tc, &p, zones);
+  args_zoned (&p, spec);
+  return validate_args (tc, HEGEL_OP_DRAW_ZONED, &p, why, capacity);
+}
+
+int hegel_format_zoned_datetime (hegel_testcase * tc, const hegel_zoned_datetime * value,
+                                 char * buf, int capacity)
+{
+  if (!value->zone) escape_health (tc, "hegel-c: hegel_format_zoned_datetime: NULL zone name");
+  /* Not format_value: this formatter can refuse its value (a bad kind). */
+  uint8_t op = HEGEL_OP_DRAW_ZONED;
+  hegel_buf q, r;
+  hegel__buf_init (&q);
+  HEGEL_BUF_PUT (&q, op);
+  put_zoned (&q, value);
+  hegel__buf_put (&q, value->zone, strlen (value->zone));
+  hegel__buf_init (&r);
+  call_owned (tc, HEGEL_OP_FORMAT, &q, &r);
+  int n = copy_out (&r, buf, capacity, 1);
+  hegel__buf_free (&r);
+  return n;
+}
+
+/* A query: `p` is its payload after the source, `name` (when not NULL) the
+** zone asked about, which ends the payload.  Frees `p`. */
+static void zone_query (hegel_testcase * tc, uint8_t op, const char * fn,
+                        hegel_zone_source source, hegel_buf * p, const char * name,
+                        hegel_buf * r)
+{
+  if (fn && !name) {
+    char msg[128];
+    hegel__buf_free (p);
+    snprintf (msg, sizeof msg, "hegel-c: %s with a NULL zone name", fn);
+    escape_health (tc, msg);
+  }
+  hegel_buf q;
+  hegel__buf_init (&q);
+  HEGEL_BUF_PUT (&q, source.id);
+  hegel__buf_put (&q, p->data, p->len);
+  if (name) hegel__buf_put (&q, name, strlen (name));
+  hegel__buf_free (p);
+  hegel__buf_init (r);
+  call_owned (tc, op, &q, r);
+}
+
+int hegel_tzdb_version (hegel_testcase * tc, char * buf, int capacity)
+{
+  hegel_buf r;
+  hegel__buf_init (&r);
+  hegel__call (tc, HEGEL_OP_TZDB_VERSION, NULL, 0, &r, 0);
+  int n = copy_out (&r, buf, capacity, 1);
+  hegel__buf_free (&r);
+  return n;
+}
+
+hegel_zone_info hegel_timezone_info_in (hegel_testcase * tc, hegel_zone_source source,
+                                        const char * name)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  zone_query (tc, HEGEL_OP_TZ_INFO, "hegel_timezone_info", source, &p, name, &r);
+  hegel_zone_info v;
+  uint8_t known = 0, is_link = 0;
+  size_t off = 0;
+  memset (&v, 0, sizeof v);
+  resp_take (&r, &off, &known, sizeof known);
+  resp_take (&r, &off, &is_link, sizeof is_link);
+  resp_take (&r, &off, &v.rank, sizeof v.rank);
+  resp_take (&r, &off, &v.tags, sizeof v.tags);
+  v.known = known != 0;
+  v.is_link = is_link != 0;
+  v.primary_name = case_string (tc, r.data + (off < r.len ? off : r.len),
+                                off < r.len ? r.len - off : 0);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_zone_info hegel_timezone_info (hegel_testcase * tc, const char * name)
+{
+  return hegel_timezone_info_in (tc, (hegel_zone_source){ 0 }, name);
+}
+
+hegel_zone_resolution hegel_timezone_resolve_in (hegel_testcase * tc, hegel_zone_source source,
+                                                 const char * name, hegel_datetime civil)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  put_date (&p, &civil.date);
+  put_time (&p, &civil.time);
+  zone_query (tc, HEGEL_OP_TZ_RESOLVE, "hegel_timezone_resolve", source, &p, name, &r);
+  hegel_zone_resolution v;
+  size_t off = 0;
+  memset (&v, 0, sizeof v);
+  resp_take (&r, &off, &v.kind, sizeof v.kind);
+  resp_take (&r, &off, &v.offset_before, sizeof v.offset_before);
+  resp_take (&r, &off, &v.offset_after, sizeof v.offset_after);
+  v.offset = take_offset (&r, &off);
+  v.timestamp = take_timestamp (&r, &off);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_zone_resolution hegel_timezone_resolve (hegel_testcase * tc, const char * name,
+                                              hegel_datetime civil)
+{
+  return hegel_timezone_resolve_in (tc, (hegel_zone_source){ 0 }, name, civil);
+}
+
+hegel_zone_offset hegel_timezone_offset_at_in (hegel_testcase * tc, hegel_zone_source source,
+                                               const char * name, hegel_timestamp at)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  put_timestamp (&p, &at);
+  zone_query (tc, HEGEL_OP_TZ_OFFSET_AT, "hegel_timezone_offset_at", source, &p, name, &r);
+  hegel_zone_offset v;
+  uint8_t is_dst = 0;
+  size_t off = 0;
+  memset (&v, 0, sizeof v);
+  v.offset = take_offset (&r, &off);
+  resp_take (&r, &off, &is_dst, sizeof is_dst);
+  v.is_dst = is_dst != 0;
+  v.abbreviation = case_string (tc, r.data + (off < r.len ? off : r.len),
+                                off < r.len ? r.len - off : 0);
+  hegel__buf_free (&r);
+  return v;
+}
+
+hegel_zone_offset hegel_timezone_offset_at (hegel_testcase * tc, const char * name,
+                                            hegel_timestamp at)
+{
+  return hegel_timezone_offset_at_in (tc, (hegel_zone_source){ 0 }, name, at);
+}
+
+int hegel_zone_source_version (hegel_testcase * tc, hegel_zone_source source, char * buf,
+                               int capacity)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  zone_query (tc, HEGEL_OP_ZSRC_VERSION, NULL, source, &p, NULL, &r);
+  int n = copy_out (&r, buf, capacity, 1);
+  hegel__buf_free (&r);
+  return n;
+}
+
+size_t hegel_zone_source_name_count (hegel_testcase * tc, hegel_zone_source source)
+{
+  hegel_buf p, r;
+  hegel__buf_init (&p);
+  zone_query (tc, HEGEL_OP_ZSRC_NAME_COUNT, NULL, source, &p, NULL, &r);
+  size_t n = (size_t) (uint64_t) resp_i64 (&r);
+  hegel__buf_free (&r);
+  return n;
+}
+
+char * hegel_zone_source_name (hegel_testcase * tc, hegel_zone_source source, size_t index)
+{
+  hegel_buf p, r;
+  uint64_t i = index;
+  hegel__buf_init (&p);
+  HEGEL_BUF_PUT (&p, i);
+  zone_query (tc, HEGEL_OP_ZSRC_NAME, NULL, source, &p, NULL, &r);
+  char * name = case_string (tc, r.data, r.len);
+  hegel__buf_free (&r);
+  return name;
 }
 
 /* ---- Spans ---- */

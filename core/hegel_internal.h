@@ -87,8 +87,8 @@
 #define HEGEL_OP_POOL_RESTORE 33   /* i64 id, i64 var                             */
 #define HEGEL_OP_POOL_FREE    34   /* i64 id                                      */
 #define HEGEL_OP_SM_NEW       35   /* u32 nrules, u32 ninvs, i64 steps,
-                                   ** then nrules+ninvs x (u32 len, bytes) names
-                                   **                                  -> i64 id  */
+                                   ** nrules x f64 weight, then nrules+ninvs x
+                                   ** (u32 len, bytes) names           -> i64 id  */
 #define HEGEL_OP_SM_GROUP     36   /* i64 id                           -> i64     */
 #define HEGEL_OP_SM_RULE      37   /* i64 id                           -> i64     */
 #define HEGEL_OP_SM_REJECTED  38   /* i64 id                                      */
@@ -126,6 +126,77 @@
 #define HEGEL_OP_DRAW_EMAIL    78  /*                                  -> str      */
 #define HEGEL_OP_DRAW_URL      79  /*                                  -> str      */
 #define HEGEL_OP_DRAW_DOMAIN   80  /* u64 max_length (4..255)          -> str      */
+/* Temporal draws with options and the libhegel 0.53 value types.
+** "timestamp" is { i64 second, u32 nanosecond } (12 bytes), "offset"
+** { i32 seconds, u8 known } (5 bytes), "duration" { i64 seconds,
+** i32 nanoseconds } (12 bytes), "span" ten i64 (years, months, weeks,
+** days, hours, minutes, seconds, milliseconds, microseconds,
+** nanoseconds).  Masks, precision, granularity and sign carry the public
+** values of hegel_c.h (HEGEL_WEEKDAY_*, HEGEL_PRECISION_*, ...). */
+#define HEGEL_OP_DRAW_DATE_WITH     90  /* date min, date max, u32 weekdays,
+                                        ** u32 months (0 = every one)  -> date      */
+#define HEGEL_OP_DRAW_TIME_WITH     91  /* time min, time max, u32 precision -> time */
+#define HEGEL_OP_DRAW_DATETIME_WITH 92  /* datetime min, datetime max,
+                                        ** u32 precision               -> datetime  */
+#define HEGEL_OP_DRAW_TIMESTAMP     93  /* timestamp min, timestamp max,
+                                        ** u32 precision               -> timestamp */
+#define HEGEL_OP_DRAW_OFFSET        94  /* i32 min, i32 max, u32 granularity,
+                                        ** u8 allow_unknown            -> offset    */
+#define HEGEL_OP_DRAW_DURATION      95  /* duration min, duration max,
+                                        ** u32 precision               -> duration  */
+#define HEGEL_OP_DRAW_SPAN          96  /* u32 sign, u32 units (bit i = unit i),
+                                        ** span min, span max          -> span      */
+/* The argument checks of a draw without the draw, and a value's canonical
+** text.  Both name one of the seven ops above: VALIDATE takes that op's
+** payload, FORMAT that op's response.  Neither touches the test case. */
+#define HEGEL_OP_VALIDATE           97  /* u8 op, its payload  -> u8 ok, str message
+                                        ** (the rejection, "" when ok)              */
+#define HEGEL_OP_FORMAT             98  /* u8 op, its value                -> str   */
+/* Antithesis fault pause.  The server counts the pauses of a case (only
+** the outermost reaches the engine) and resumes at case end if the body
+** did not (a failed assert, a crash). */
+#define HEGEL_OP_PAUSE_FAULTS       99  /*                                          */
+#define HEGEL_OP_UNPAUSE_FAULTS    100  /*                                          */
+/* A float draw with options: allow_infinity is 0 (yes when an end is
+** unbounded, as HEGEL_OP_DRAW_FLOAT), 1 (HEGEL_ON) or -1 (HEGEL_OFF). */
+#define HEGEL_OP_DRAW_FLOAT_WITH   101  /* f64 min, f64 max, u32 width, u8 allow_nan,
+                                        ** i8 allow_infinity, u8 exclude_min,
+                                        ** u8 exclude_max                  -> f64   */
+/* Time zones.  "source" is an i64 zone-source handle: 0 = the process's
+** default source, -1 = the bundled database, n > 0 = the n-th source
+** hegel_zone_source_new made (they live in the server's process, see
+** "Zone sources" in hegel_server.c).  "lstr" is (u32 len, bytes).
+** "tzspec" = source, u8 flags (HEGEL_TZSPEC_*), u32 n, n x lstr name.
+** "zspec" = u8 bounds (bit 0: civil, bit 1: instant), datetime min,
+** datetime max, timestamp min, timestamp max, u32 precision,
+** u32 imaginary, u32 ambiguous (the public HEGEL_PRECISION_* /
+** HEGEL_IMAGINARY_* / HEGEL_AMBIGUOUS_* values).  "zoned" = datetime
+** civil, offset, u8 fold, u32 kind, i32 offset_before, i32 offset_after,
+** timestamp (39 bytes).  HEGEL_OP_VALIDATE takes the payload of
+** DRAW_TIMEZONE and DRAW_ZONED too, HEGEL_OP_FORMAT the response of
+** DRAW_ZONED. */
+#define HEGEL_OP_DRAW_TIMEZONE       120  /* tzspec                       -> str name */
+#define HEGEL_OP_DRAW_ZONED          121  /* tzspec, zspec          -> zoned, str zone */
+#define HEGEL_OP_DRAW_ZONED_FOR_ZONE 122  /* source, lstr zone, zspec     -> zoned    */
+/* Queries: they read zone data (which may call a source's loader) and
+** never touch the test case. */
+#define HEGEL_OP_TZ_INFO             123  /* source, str name -> u8 known, u8 is_link,
+                                          ** u16 rank, u32 tags, str primary name     */
+#define HEGEL_OP_TZ_RESOLVE          124  /* source, datetime civil, str name -> u32 kind,
+                                          ** i32 offset_before, i32 offset_after,
+                                          ** offset, timestamp                        */
+#define HEGEL_OP_TZ_OFFSET_AT        125  /* source, timestamp, str name -> offset,
+                                          ** u8 is_dst, str abbreviation              */
+#define HEGEL_OP_TZDB_VERSION        126  /*                              -> str      */
+#define HEGEL_OP_ZSRC_VERSION        127  /* source                       -> str      */
+#define HEGEL_OP_ZSRC_NAME_COUNT     128  /* source                       -> u64      */
+#define HEGEL_OP_ZSRC_NAME           129  /* source, u64 index            -> str      */
+
+#define HEGEL_TZSPEC_NO_LINKS  (1u << 0)
+#define HEGEL_TZSPEC_LEGACY    (1u << 1)
+#define HEGEL_TZSPEC_UNKNOWN   (1u << 2)
+#define HEGEL_TZSPEC_OPAQUE    (1u << 3)
+#define HEGEL_TZSPEC_NAMES     (1u << 4)  /* an explicit list (n may be 0: refused) */
 /* Repeat loops */
 #define HEGEL_OP_REPEAT_NEW    81  /*                                  -> i64 id  */
 #define HEGEL_OP_REPEAT_MORE   82  /* i64 id                           -> u8      */
@@ -210,6 +281,12 @@ int hegel__serve_op (hegel_case_srv * c, uint8_t op, const uint8_t * payload, ui
 /* Release run-scoped caches (string generators, compiled grammars). */
 void hegel__srv_run_end (void);
 
+/* Nonzero while a zone-source callback (a loader, an oracle) is running
+** under an engine call (hegel_server.c, "Zone sources").  The body-side
+** entry points refuse to run then: a draw would re-enter the engine, and
+** an escape would longjmp across its frames. */
+extern int hegel__zone_callback;
+
 /* ---- The test case handle (public opaque type hegel_testcase) ---- */
 
 typedef enum {
@@ -234,6 +311,7 @@ struct HegelTestCase {
   int               silent;        /* internal draws (stateful bookkeeping) — no trace */
   int               stop_seen;     /* a draw returned STOP; case must end as OVERRUN  */
   const char      * iso_site;      /* inside a HEGEL_ISOLATED block (file:line) */
+  int               teardown;      /* case teardown hook: 0 not run, 1 running, 2 done */
 
   /* Case-level escape: set by the nofork run loop (fork children
   ** terminate by sending a message and _exit instead).  Non-NULL only
@@ -277,6 +355,14 @@ extern char hegel__fail_origin[512];
 
 /* Registered per-case setup hook (hegel_set_case_setup). */
 extern void (*hegel__case_setup)(void);
+
+/* Run the registered per-case teardown hook (hegel_set_case_teardown),
+** once per case: the case drivers call it in the process that ran the
+** body, on every orderly end of a case — after tc->cleanup, before the
+** case's hegel_alloc blocks are released and before the verdict leaves
+** a fork child.  While it runs, an engine request or an escape other
+** than a health failure is misuse (a health failure). */
+void hegel__case_teardown_run (hegel_testcase * tc);
 
 /* Set by a generation layer built on the runtime (the schema layer in
 ** experiments/schema-with-callbacks sets it on its first draw); run
@@ -327,5 +413,9 @@ int hegel__read_deadline (int fd, void * buf, size_t n, const struct timespec * 
 
 /* Run drivers (hegel_runner.c) with a custom body (stateful). */
 int hegel__run_property (void (*test_fn)(hegel_testcase *), uint64_t n_cases, int use_fork);
+
+/* True in a fork-clean child that is replaying main() and has not reached
+** its run yet (hegel_runner.c): main-time engine work is the parent's. */
+int hegel__clean_child_replaying (void);
 
 #endif /* HEGEL_INTERNAL_H */

@@ -36,9 +36,11 @@ struct CStateMachine {
   const char * rule_names[MAX_SLOTS];
   void  (*rule_fns[MAX_SLOTS]) (void * state, hegel_testcase * tc);
   bool  (*rule_preconds[MAX_SLOTS]) (const void * state);
+  double rule_weights[MAX_SLOTS];
   int    n_rules;
   const char * inv_names[MAX_SLOTS];
   void  (*inv_fns[MAX_SLOTS]) (const void * state, hegel_testcase * tc);
+  bool   inv_pause_faults[MAX_SLOTS];
   int    n_invs;
 };
 
@@ -58,14 +60,18 @@ void hegel_state_machine_free (hegel_state_machine * sm)
   free (sm);
 }
 
-static int add_rule_internal (hegel_state_machine * sm, const char * name,
-                              bool (*precond)(const void *),
-                              void (*fn)(void *, hegel_testcase *))
+int hegel_state_machine_add_rule_with (
+    hegel_state_machine * sm, const char * name,
+    void (*rule_fn)(void * state, hegel_testcase * tc),
+    const hegel_rule_options * opts)
 {
   if (sm->n_rules >= MAX_SLOTS) return -1;
   sm->rule_names[sm->n_rules] = name;
-  sm->rule_fns[sm->n_rules] = fn;
-  sm->rule_preconds[sm->n_rules] = precond;
+  sm->rule_fns[sm->n_rules] = rule_fn;
+  sm->rule_preconds[sm->n_rules] = opts ? opts->precondition : NULL;
+  /* 0 is the default; any other value goes to the engine as given, which
+  ** refuses one that is not finite and positive when the machine runs. */
+  sm->rule_weights[sm->n_rules] = opts && opts->weight != 0 ? opts->weight : 1.0;
   sm->n_rules++;
   return 0;
 }
@@ -74,7 +80,7 @@ int hegel_state_machine_add_rule (
     hegel_state_machine * sm, const char * name,
     void (*rule_fn)(void * state, hegel_testcase * tc))
 {
-  return add_rule_internal (sm, name, NULL, rule_fn);
+  return hegel_state_machine_add_rule_with (sm, name, rule_fn, NULL);
 }
 
 int hegel_state_machine_add_rule_with_precondition (
@@ -82,18 +88,28 @@ int hegel_state_machine_add_rule_with_precondition (
     bool (*precondition_fn)(const void * state),
     void (*rule_fn)(void * state, hegel_testcase * tc))
 {
-  return add_rule_internal (sm, name, precondition_fn, rule_fn);
+  hegel_rule_options o = { .precondition = precondition_fn };
+  return hegel_state_machine_add_rule_with (sm, name, rule_fn, &o);
+}
+
+int hegel_state_machine_add_invariant_with (
+    hegel_state_machine * sm, const char * name,
+    void (*invariant_fn)(const void * state, hegel_testcase * tc),
+    const hegel_invariant_options * opts)
+{
+  if (sm->n_invs >= MAX_SLOTS) return -1;
+  sm->inv_names[sm->n_invs] = name;
+  sm->inv_fns[sm->n_invs] = invariant_fn;
+  sm->inv_pause_faults[sm->n_invs] = opts && opts->pause_faults;
+  sm->n_invs++;
+  return 0;
 }
 
 int hegel_state_machine_add_invariant (
     hegel_state_machine * sm, const char * name,
     void (*invariant_fn)(const void * state, hegel_testcase * tc))
 {
-  if (sm->n_invs >= MAX_SLOTS) return -1;
-  sm->inv_names[sm->n_invs] = name;
-  sm->inv_fns[sm->n_invs] = invariant_fn;
-  sm->n_invs++;
-  return 0;
+  return hegel_state_machine_add_invariant_with (sm, name, invariant_fn, NULL);
 }
 
 /* ---- Engine requests ---- */
@@ -107,6 +123,7 @@ static int64_t sm_create (hegel_testcase * tc, hegel_state_machine * sm)
   HEGEL_BUF_PUT (&p, nr);
   HEGEL_BUF_PUT (&p, ni);
   HEGEL_BUF_PUT (&p, steps);
+  for (int i = 0; i < sm->n_rules; i++) HEGEL_BUF_PUT (&p, sm->rule_weights[i]);
   for (int i = 0; i < sm->n_rules + sm->n_invs; i++) {
     const char * name = i < sm->n_rules ? sm->rule_names[i] : sm->inv_names[i - sm->n_rules];
     uint32_t l = (uint32_t) strlen (name);
@@ -155,8 +172,14 @@ static void check_invariants (hegel_state_machine * sm, void * state, hegel_test
                               int64_t machine)
 {
   for (int i = 0; i < sm->n_invs; i++)
-    if (machine < 0 || sm_check_inv (tc, machine, i))
+    if (machine < 0 || sm_check_inv (tc, machine, i)) {
+      /* As hegel-rust's apply_invariant: faults paused around the body of
+      ** an invariant that asks for it.  A body that fails never gets to
+      ** the second call; the server resumes when the case ends. */
+      if (sm->inv_pause_faults[i]) hegel_pause_faults (tc);
       sm->inv_fns[i] (state, tc);
+      if (sm->inv_pause_faults[i]) hegel_unpause_faults (tc);
+    }
 }
 
 /* Apply one rule; returns 0 if it was rejected by hegel_assume.  The

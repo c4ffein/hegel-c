@@ -62,7 +62,7 @@ Until 2026-10 hegel-c also had a declarative schema layer (`hegel_gen.h`: descri
 
 ## Design decisions
 
-- **Pure C public API, no C++.** A separate C++ Hegel binding is provided by the Hegel team. This lib stays pure C at the surface.
+- **Pure C public API, no C++.** A separate [C++ Hegel binding](https://github.com/hegeldev/hegel/tree/main/frontends/cpp) is provided by the Hegel team. This lib stays pure C at the surface.
 - **Based on the official minimal hegel-c.** The main hegel now includes a low-level C header for FFI bindings, also called hegel-c. This repo is only a wrapper enabling more features.
 - **Pinned engine, watched upstream.** The engine version is pinned (`LIBHEGEL_VERSION` in the Makefile); a CI job checks every 6 hours for newer libhegel releases (`make check-libhegel-upstream` runs the same check locally).
 - **Linux only, for now.** The runtime loads `libhegel.so`, the Makefile pins the two Linux engine builds (amd64, arm64), and fork-clean mode, the database key and the test location read `/proc/self`. Nothing has been built or run on macOS or Windows.
@@ -84,8 +84,8 @@ Until 2026-10 hegel-c also had a declarative schema layer (`hegel_gen.h`: descri
 
 | Suite | Tests | Command |
 |-------|-------|---------|
-| selftest | 61 (32 PASS, 9 FAIL, 4 CRASH, 8 HEALTH, 8 SHRINK) | `make selftest-test` |
-| from-hegel-rust | 11 (5 PASS, 6 SHRINK) | `make from-hegel-rust-test` |
+| selftest | 80 (43 PASS, 9 FAIL, 4 CRASH, 13 HEALTH, 11 SHRINK) | `make selftest-test` |
+| from-hegel-rust | 13 (7 PASS, 6 SHRINK) | `make from-hegel-rust-test` |
 | MPI | 3 (1 mpiexec, 2 spawn) | `make mpi-test` |
 | Scotch IRL | 3 (1 sequential, 1 reducer demo, 1 PT-Scotch MPI) + a 29-test property suite | `make scotch-test` |
 
