@@ -1,0 +1,432 @@
+diff --git a/libhegel/RELEASE/grammar-shrink-siblings.md b/libhegel/RELEASE/grammar-shrink-siblings.md
+new file mode 100644
+index 000000000..e668b1e27
+--- /dev/null
++++ b/libhegel/RELEASE/grammar-shrink-siblings.md
+@@ -0,0 +1,3 @@
++RELEASE_TYPE: patch
++
++This patch improves shrinking of strings drawn from a grammar (`hegel_generate_grammar`) whose derivation has many siblings. A failing string of a few thousand characters made of hundreds of small parts, only one of which the failure needs, could be reported with more than a thousand characters left: the shrinker simplified each part in turn before deleting any, and stopped at its limit of 500 improvements. It now deletes the parts a failure does not need before it looks inside them, and deletes a long run of repetitions in windows that double rather than eight at a time.
+diff --git a/libhegel/docs/grammar-strings.md b/libhegel/docs/grammar-strings.md
+index 3670e650f..71f3daa8e 100644
+--- a/libhegel/docs/grammar-strings.md
++++ b/libhegel/docs/grammar-strings.md
+@@ -105,17 +105,25 @@ lexer would read differently (two tokens that merge once the text between
+ them is gone, say) is simply rejected. For each node it tries the
+ grammar's simplest string, then, until a round changes nothing:
+ 
+-1. **hoists**: each rule node's text replaced by that of a smaller node of
+-   the same rule inside it (the 1st, 2nd, 4th, 8th, … such node below
+-   it, so a deep chain of one rule makes `d log d` pairs rather than
+-   `d²`), outermost first, starting over after each accepted hoist;
+-2. **repetitions**: for each repeat, all its repetitions deleted, then
+-   windows of 8, 4, 2 and 1 from the back;
+-3. **ignored text**: all of it cut at once, then each stretch from the
++1. **hoists and repetitions**, in one walk of the derivation, outermost
++   node first. At a rule node, its text is replaced by that of a smaller
++   node of the same rule inside it (the 1st, 2nd, 4th, 8th, … such node
++   below it, so a deep chain of one rule makes `d log d` pairs rather
++   than `d²`), the smallest first, and after an accepted hoist the node
++   now in its place is hoisted into again. At a repeat, all its
++   repetitions are deleted, then windows of 8, 4, 2 and 1 from the back,
++   a window that went being followed by one twice as wide. The walk
++   reaches a repeat before the nodes inside its repetitions, so a
++   subtree the text can do without is deleted whole, with its
++   neighbours, rather than hoisted into first: every accepted edit
++   counts toward the shrinker's cap on improvements (`MAX_SHRINKS`), and
++   a derivation with hundreds of such siblings would otherwise spend the
++   cap on one hoist in each;
++2. **ignored text**: all of it cut at once, then each stretch from the
+    back;
+-4. **smallest rule texts**: each rule node's text replaced by the smallest
++3. **smallest rule texts**: each rule node's text replaced by the smallest
+    the constraint has seen that rule derive;
+-5. **leaves**: each leaf's text replaced by the smallest seen for its
++4. **leaves**: each leaf's text replaced by the smallest seen for its
+    terminal, and otherwise deleted, cut to the shortest prefix that will
+    do (a binary search), shortened one character at a time from the back,
+    and lowered character by character down the alphabet's shrink order
+diff --git a/libhegel/src/native/lark/layout.rs b/libhegel/src/native/lark/layout.rs
+index bffe504ac..aad6fa73e 100644
+--- a/libhegel/src/native/lark/layout.rs
++++ b/libhegel/src/native/lark/layout.rs
+@@ -173,17 +173,23 @@ impl Layout {
+     /// For each repeat node in pre-order, the ranges of its repetitions
+     /// (its children other than the ignored text between them) in order.
+     pub fn repeats(&self) -> Vec<Vec<(usize, usize)>> {
++        (0..self.nodes.len())
++            .filter(|&index| self.nodes[index].part == Part::Repeat)
++            .map(|index| self.repetitions(index))
++            .collect()
++    }
++
++    /// The ranges of the repetitions of the repeat at `index`, as
++    /// [`Self::repeats`] gives them; none when no repeat is there.
++    pub fn repetitions(&self, index: usize) -> Vec<(usize, usize)> {
+         self.nodes
+-            .iter()
++            .get(index)
+             .filter(|node| node.part == Part::Repeat)
+-            .map(|node| {
+-                node.children
+-                    .iter()
+-                    .map(|&child| &self.nodes[child])
+-                    .filter(|child| !matches!(child.part, Part::Ignored(_)))
+-                    .map(|child| (child.start, child.end))
+-                    .collect()
+-            })
++            .into_iter()
++            .flat_map(|node| &node.children)
++            .map(|&child| &self.nodes[child])
++            .filter(|child| !matches!(child.part, Part::Ignored(_)))
++            .map(|child| (child.start, child.end))
+             .collect()
+     }
+ 
+diff --git a/libhegel/src/native/shrinker/grammar.rs b/libhegel/src/native/shrinker/grammar.rs
+index fec915b10..4f4a86021 100644
+--- a/libhegel/src/native/shrinker/grammar.rs
++++ b/libhegel/src/native/shrinker/grammar.rs
+@@ -1,14 +1,15 @@
+ //! Shrinking a string under a grammar through its derivation. The string
+ //! passes leave such a string alone — the strings they would propose are
+ //! hardly ever in the grammar — and this pass edits it where its
+-//! derivation says the grammar might still accept the result: a rule's
+-//! text replaced by that of a smaller node of the same rule inside it,
+-//! repetitions deleted, ignored text cut, a rule's or a terminal's text
+-//! replaced by the smallest the constraint has seen it derive, and each
+-//! leaf's text shortened and lowered character by character. Every
+-//! candidate is a splice of the text that the parser then judges, so an
+-//! edit that leaves the grammar (a lexer reading two neighbouring tokens
+-//! as one, say) is simply rejected.
++//! derivation says the grammar might still accept the result: outermost
++//! first, a rule's text replaced by that of a smaller node of the same
++//! rule inside it and a repeat's repetitions deleted, then ignored text
++//! cut, a rule's or a terminal's text replaced by the smallest the
++//! constraint has seen it derive, and each leaf's text shortened and
++//! lowered character by character. Every candidate is a splice of the
++//! text that the parser then judges, so an edit that leaves the grammar
++//! (a lexer reading two neighbouring tokens as one, say) is simply
++//! rejected.
+ 
+ use super::search::BinSearchDown;
+ use super::{PassExit, ShrinkResult, Shrinker, absorb_node_gone};
+@@ -16,7 +17,7 @@ use crate::control::hegel_internal_unwrap;
+ use crate::native::HashMap;
+ use crate::native::core::{ChoiceValue, StringChoice};
+ use crate::native::lark::constraint::GrammarConstraint;
+-use crate::native::lark::layout::{Layout, cut, splice};
++use crate::native::lark::layout::{Layout, Part, cut, splice};
+ use alloc::sync::Arc;
+ use alloc::vec::Vec;
+ 
+@@ -46,8 +47,7 @@ impl<'a> Shrinker<'a> {
+             self.replace_text(i, simplest).await?;
+         }
+         loop {
+-            let mut progress = self.hoist_rules(i).await?;
+-            progress |= self.delete_repetitions(i).await?;
++            let mut progress = self.hoist_and_delete(i).await?;
+             progress |= self.delete_ignored(i).await?;
+             progress |= self.replace_rules_with_smallest(i).await?;
+             progress |= self.shrink_leaves(i).await?;
+@@ -94,66 +94,103 @@ impl<'a> Shrinker<'a> {
+             .await?)
+     }
+ 
+-    /// Replace a rule node's text with that of a node of the same rule
+-    /// inside it, outermost first, starting over after each accepted
+-    /// hoist.
+-    async fn hoist_rules(&mut self, i: usize) -> Result<bool, PassExit> {
++    /// Walk the derivation outermost first, hoisting into each rule node
++    /// and deleting the repetitions of each repeat. A subtree the text
++    /// can do without then goes whole, as a repetition of the repeat
++    /// above it, before anything is spent on what is inside it. After an
++    /// accepted hoist, or a repeat emptied (which may be gone from the
++    /// new derivation), the node now in that place is looked at next.
++    async fn hoist_and_delete(&mut self, i: usize) -> Result<bool, PassExit> {
+         let mut changed = false;
+-        'again: loop {
+-            let d = self.derivation(i)?;
+-            for (ancestor, descendant) in d.layout.hoists() {
+-                let (a, b) = (&d.layout.nodes()[ancestor], &d.layout.nodes()[descendant]);
+-                let candidate = splice(&d.text, a.start, a.end, &d.text[b.start..b.end]);
+-                if self.replace_text(i, candidate).await? {
+-                    changed = true;
+-                    continue 'again;
+-                }
++        let mut d = self.derivation(i)?;
++        let mut hoists = d.layout.hoists();
++        let mut at = 0;
++        while let Some(part) = d.layout.nodes().get(at).map(|node| node.part) {
++            let replaced = match part {
++                Part::Rule(_) => self.hoist_into(i, &d, &hoists, at).await?,
++                Part::Repeat => self.delete_every_repetition(i, &d, at).await?,
++                _ => false,
++            };
++            let deleted = !replaced && part == Part::Repeat && self.delete_windows(i, at).await?;
++            if replaced || deleted {
++                changed = true;
++                d = self.derivation(i)?;
++                hoists = d.layout.hoists();
++            }
++            if !replaced {
++                at += 1;
++            }
++        }
++        Ok(changed)
++    }
++
++    /// Replace the text of the rule node `at` with that of a node of the
++    /// same rule inside it, trying the one covering the least text first.
++    async fn hoist_into(
++        &mut self,
++        i: usize,
++        d: &Derived,
++        hoists: &[(usize, usize)],
++        at: usize,
++    ) -> Result<bool, PassExit> {
++        let first = hoists.partition_point(|&(ancestor, _)| ancestor < at);
++        let nodes = d.layout.nodes();
++        for &(ancestor, descendant) in hoists[first..].iter().take_while(|pair| pair.0 == at) {
++            let (a, b) = (&nodes[ancestor], &nodes[descendant]);
++            let candidate = splice(&d.text, a.start, a.end, &d.text[b.start..b.end]);
++            if self.replace_text(i, candidate).await? {
++                return Ok(true);
+             }
+-            return Ok(changed);
+         }
++        Ok(false)
++    }
++
++    /// Delete all the repetitions of the repeat at node `at`.
++    async fn delete_every_repetition(
++        &mut self,
++        i: usize,
++        d: &Derived,
++        at: usize,
++    ) -> Result<bool, PassExit> {
++        let items = d.layout.repetitions(at);
++        let (Some(first), Some(last)) = (items.first(), items.last()) else {
++            return Ok(false);
++        };
++        self.replace_text(i, splice(&d.text, first.0, last.1, &[]))
++            .await
+     }
+ 
+-    /// For each repeat, delete all its repetitions, then windows of 8, 4,
+-    /// 2 and 1 of them from the back. A repeat left with no repetitions
+-    /// may be gone from the new derivation, so the one now in its place
+-    /// is looked at next.
+-    async fn delete_repetitions(&mut self, i: usize) -> Result<bool, PassExit> {
++    /// Delete the repetitions of the repeat at node `at` in windows of 8,
++    /// 4, 2 and 1 of them from the back. A window that went is followed
++    /// by one twice as wide, back down to the base width once one stays,
++    /// so a long run of repetitions the text can do without costs a
++    /// number of accepted deletions logarithmic in its length.
++    async fn delete_windows(&mut self, i: usize, at: usize) -> Result<bool, PassExit> {
+         let mut changed = false;
+-        let mut r = 0;
+-        loop {
+-            let d = self.derivation(i)?;
+-            let Some(items) = d.layout.repeats().get(r).cloned() else {
+-                return Ok(changed);
+-            };
+-            if let (Some(first), Some(last)) = (items.first(), items.last()) {
+-                if self
+-                    .replace_text(i, splice(&d.text, first.0, last.1, &[]))
+-                    .await?
+-                {
+-                    changed = true;
+-                    continue;
++        for k in [8usize, 4, 2, 1] {
++            let mut j = usize::MAX;
++            let mut width = k;
++            loop {
++                let d = self.derivation(i)?;
++                let items = d.layout.repetitions(at);
++                j = j.min(items.len());
++                if j < k || k >= items.len() {
++                    break;
+                 }
+-            }
+-            for k in [8usize, 4, 2, 1] {
+-                let mut j = usize::MAX;
+-                loop {
+-                    let d = self.derivation(i)?;
+-                    let items = d.layout.repeats().get(r).cloned().unwrap_or_default();
+-                    j = j.min(items.len());
+-                    if j < k || k >= items.len() {
+-                        break;
+-                    }
+-                    let candidate = splice(&d.text, items[j - k].0, items[j - 1].1, &[]);
+-                    j -= if self.replace_text(i, candidate).await? {
+-                        changed = true;
+-                        k
+-                    } else {
+-                        1
+-                    };
++                let take = width.min(j).min(items.len() - 1);
++                let candidate = splice(&d.text, items[j - take].0, items[j - 1].1, &[]);
++                if self.replace_text(i, candidate).await? {
++                    changed = true;
++                    j -= take;
++                    width = take * 2;
++                } else if take > k {
++                    width = k;
++                } else {
++                    j -= 1;
+                 }
+             }
+-            r += 1;
+         }
++        Ok(changed)
+     }
+ 
+     /// The ignored stretches of `d` that may go: all but those keeping a
+diff --git a/libhegel/tests/embedded/native/lark/layout_tests.rs b/libhegel/tests/embedded/native/lark/layout_tests.rs
+index f3c58ed57..d1f4a8ee6 100644
+--- a/libhegel/tests/embedded/native/lark/layout_tests.rs
++++ b/libhegel/tests/embedded/native/lark/layout_tests.rs
+@@ -214,6 +214,19 @@ fn repeats_list_the_repetitions_of_each_repeat_without_the_ignored_text() {
+     assert_eq!(text_of(&text, (0, 1)), "a");
+ }
+ 
++#[test]
++fn repetitions_are_those_of_the_repeat_at_a_node_and_none_elsewhere() {
++    let (_, _, layout, _) = laid_out("start: \"a\" (\"b\" | \"cc\")*\n", "abccb");
++    let repeat = layout
++        .nodes()
++        .iter()
++        .position(|node| node.part == Part::Repeat)
++        .unwrap();
++    assert_eq!(layout.repetitions(repeat), vec![(1, 2), (2, 4), (4, 5)]);
++    assert!(layout.repetitions(0).is_empty());
++    assert!(layout.repetitions(layout.nodes().len()).is_empty());
++}
++
+ #[test]
+ fn ignored_ranges_and_leaves_are_in_text_order() {
+     let (grammar, _, layout, text) =
+diff --git a/libhegel/tests/embedded/native/shrinker_grammar_tests.rs b/libhegel/tests/embedded/native/shrinker_grammar_tests.rs
+index 92150b6d4..80d5c6866 100644
+--- a/libhegel/tests/embedded/native/shrinker_grammar_tests.rs
++++ b/libhegel/tests/embedded/native/shrinker_grammar_tests.rs
+@@ -40,10 +40,20 @@ fn first_text(nodes: &[ChoiceNode]) -> Option<String> {
+ }
+ 
+ fn grammar_node(grammar_text: &str, simplest: &str, value: &str, forced: bool) -> ChoiceNode {
++    grammar_node_up_to(64, grammar_text, simplest, value, forced)
++}
++
++fn grammar_node_up_to(
++    max_size: usize,
++    grammar_text: &str,
++    simplest: &str,
++    value: &str,
++    forced: bool,
++) -> ChoiceNode {
+     let built = load_grammar(grammar_text, &NoImports).unwrap();
+     let grammar = compile(&built, &["start"]).unwrap();
+     let start = grammar.start[0];
+-    let constraint = GrammarConstraint::new(grammar, start, 64, u32::MAX, None).unwrap();
++    let constraint = GrammarConstraint::new(grammar, start, max_size, u32::MAX, None).unwrap();
+     constraint
+         .simplest_or_init(|| Ok::<_, crate::control::InternalError>(cps(simplest)))
+         .unwrap();
+@@ -51,7 +61,7 @@ fn grammar_node(grammar_text: &str, simplest: &str, value: &str, forced: bool) -
+         StringChoice {
+             intervals: Arc::clone(constraint.intervals()),
+             min_size: 0,
+-            max_size: 64,
++            max_size,
+             constraint: Some(Constraint::Grammar(Arc::new(constraint))),
+         },
+         cps(value),
+@@ -79,6 +89,15 @@ fn shrinker_where(
+ 
+ const INT_LIST: &str = "start: INT (\",\" INT)*\nINT: /[0-9]+/\n";
+ const NESTED: &str = "start: \"[\" (start (\",\" start)*)? \"]\" | \"x\"\n";
++const PARENS: &str = "start: (\"(\" start \")\")*\n";
++
++fn nests_three_deep(s: &str) -> bool {
++    let mut depth = 0;
++    s.chars().any(|c| {
++        depth += if c == '(' { 1 } else { -1 };
++        depth >= 3
++    })
++}
+ 
+ #[test]
+ fn an_int_list_shrinks_to_two_zeros() {
+@@ -153,6 +172,61 @@ fn repetitions_are_deleted_in_windows() {
+     assert_eq!(text_of(&shrinker.current_nodes[0].value()), "a".repeat(10));
+ }
+ 
++/// A run of repetitions the text can do without goes in windows that
++/// double, in far fewer accepted deletions than the improvement cap
++/// allows, where windows of eight alone would stop at the cap with
++/// most of the run still there.
++#[test]
++fn a_long_run_of_repetitions_is_deleted_in_windows_that_double() {
++    let node = grammar_node_up_to(8192, "start: \"a\"*\n", "", &"a".repeat(5000), false);
++    let mut shrinker = shrinker_where(vec![node], |s| s.len() >= 3);
++    drive_no_yield(shrinker.shrink_grammar_strings()).unwrap();
++    assert_eq!(text_of(&shrinker.current_nodes[0].value()), "aaa");
++    assert!(shrinker.improvements < 40, "{}", shrinker.improvements);
++}
++
++/// One sibling in six hundred holds what fails. The others go as
++/// repetitions of the repeat above them before any of them is hoisted
++/// into, which would spend an accepted hoist on each and stop at the
++/// improvement cap with hundreds of them still there.
++#[test]
++fn siblings_the_text_can_do_without_are_deleted_before_they_are_hoisted_into() {
++    let mut text = "(()())".repeat(600);
++    text.insert_str(6 * 250, "((()))");
++    let node = grammar_node_up_to(8192, PARENS, "", &text, false);
++    let mut shrinker = shrinker_where(vec![node], nests_three_deep);
++    drive_no_yield(shrinker.shrink_grammar_strings()).unwrap();
++    assert_eq!(text_of(&shrinker.current_nodes[0].value()), "((()))");
++    assert!(shrinker.improvements < 40, "{}", shrinker.improvements);
++}
++
++/// Every sibling holds what fails, so each could be hoisted into: they
++/// are deleted down to one all the same.
++#[test]
++fn siblings_that_all_fail_are_deleted_down_to_one() {
++    let node = grammar_node_up_to(8192, PARENS, "", &"((()))".repeat(600), false);
++    let mut shrinker = shrinker_where(vec![node], nests_three_deep);
++    drive_no_yield(shrinker.shrink()).unwrap();
++    assert_eq!(text_of(&shrinker.current_nodes[0].value()), "((()))");
++    assert!(shrinker.improvements < 40, "{}", shrinker.improvements);
++}
++
++/// The hoist into the whole text is tried before any repetition in it
++/// is deleted: a small part that fails deep inside is reached in one
++/// accepted hoist.
++#[test]
++fn a_hoist_into_a_rule_comes_before_the_deletions_inside_it() {
++    let text = format!("{}((((())))){}", "()".repeat(20), "()".repeat(20));
++    let node = grammar_node_up_to(8192, PARENS, "", &text, false);
++    let mut shrinker = shrinker_where(vec![node], nests_three_deep);
++    assert!(matches!(
++        drive_no_yield(shrinker.hoist_and_delete(0)),
++        Ok(true)
++    ));
++    assert_eq!(text_of(&shrinker.current_nodes[0].value()), "((()))");
++    assert_eq!(shrinker.improvements, 1);
++}
++
+ /// Deleting every "b" takes the other alternative of `bs`, which has no
+ /// repeat; the repeat after the one that went is looked at all the same.
+ #[test]
+@@ -165,7 +239,7 @@ fn a_repeat_that_goes_with_its_repetitions_does_not_hide_the_next() {
+     );
+     let mut shrinker = shrinker_where(vec![node], |_| true);
+     assert!(matches!(
+-        drive_no_yield(shrinker.delete_repetitions(0)),
++        drive_no_yield(shrinker.hoist_and_delete(0)),
+         Ok(true)
+     ));
+     assert_eq!(text_of(&shrinker.current_nodes[0].value()), "d");

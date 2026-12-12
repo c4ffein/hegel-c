@@ -1,0 +1,224 @@
+diff --git a/libhegel/RELEASE/float-exclusive-infinite-bound.md b/libhegel/RELEASE/float-exclusive-infinite-bound.md
+new file mode 100644
+index 000000000..7df3fb777
+--- /dev/null
++++ b/libhegel/RELEASE/float-exclusive-infinite-bound.md
+@@ -0,0 +1,3 @@
++RELEASE_TYPE: patch
++
++This patch fixes `hegel_generate_float` returning a bound the caller excluded. With `allow_infinity` set, `exclude_min` on a `min_value` of `INFINITY` drew `INFINITY`, and `exclude_max` on a `max_value` of `-INFINITY` drew `-INFINITY`, because no float lies beyond an infinity for the bound to step to. Both leave no value to draw and are now rejected with `HEGEL_E_INVALID_ARG`.
+diff --git a/libhegel/include/hegel.h b/libhegel/include/hegel.h
+index 4e154df59..dada86d86 100644
+--- a/libhegel/include/hegel.h
++++ b/libhegel/include/hegel.h
+@@ -3409,6 +3409,9 @@ hegel_result_t hegel_generate_integer_big(hegel_context_t *ctx,
+    corresponding endpoint is unbounded.
+  `exclude_min` / `exclude_max`: Make the corresponding bound exclusive
+    by stepping it to the next representable value at the requested width.
++   No value lies above `INFINITY` or below `-INFINITY`, so `exclude_min`
++   with a `min_value` of `INFINITY` and `exclude_max` with a `max_value`
++   of `-INFINITY` are invalid arguments.
+  `smallest_nonzero_magnitude`: Nonzero magnitudes below this are never
+    drawn. Must be positive and finite; pass `5e-324` (width 64) or the
+    smallest `float` subnormal (width 32) for no restriction.
+diff --git a/libhegel/src/lib.rs b/libhegel/src/lib.rs
+index d04e11d01..ccc4c5678 100644
+--- a/libhegel/src/lib.rs
++++ b/libhegel/src/lib.rs
+@@ -5387,6 +5387,9 @@ pub unsafe extern "C" fn hegel_generate_integer_big(
+ ///   corresponding endpoint is unbounded.
+ /// `exclude_min` / `exclude_max`: Make the corresponding bound exclusive
+ ///   by stepping it to the next representable value at the requested width.
++///   No value lies above `INFINITY` or below `-INFINITY`, so `exclude_min`
++///   with a `min_value` of `INFINITY` and `exclude_max` with a `max_value`
++///   of `-INFINITY` are invalid arguments.
+ /// `smallest_nonzero_magnitude`: Nonzero magnitudes below this are never
+ ///   drawn. Must be positive and finite; pass `5e-324` (width 64) or the
+ ///   smallest `float` subnormal (width 32) for no restriction.
+diff --git a/libhegel/src/native/draws/mod.rs b/libhegel/src/native/draws/mod.rs
+index 018dad257..1eaf4d289 100644
+--- a/libhegel/src/native/draws/mod.rs
++++ b/libhegel/src/native/draws/mod.rs
+@@ -80,7 +80,8 @@ pub struct FloatSpec {
+ ///
+ /// Mirrors Hypothesis's float strategy handling: width-32 bounds must be
+ /// exactly representable as `f32`, exclusive bounds step to the next
+-/// representable value at the requested width, width-32 draws clamp
++/// representable value at the requested width (an excluded infinity with
++/// no value beyond it is rejected), width-32 draws clamp
+ /// infinite bounds into the `f32` range when infinities are disallowed,
+ /// and a finite width-32 result is rounded through `f32`.
+ pub fn generate_float(ntc: &mut NativeTestCase, spec: &FloatSpec) -> Result<f64, EngineError> {
+@@ -120,6 +121,16 @@ pub fn generate_float(ntc: &mut NativeTestCase, spec: &FloatSpec) -> Result<f64,
+             }
+         }
+     }
++    if spec.exclude_min && spec.min_value == f64::INFINITY {
++        return Err(EngineError::InvalidArgument(
++            "exclude_min=true with min_value=inf leaves no value".to_string(),
++        ));
++    }
++    if spec.exclude_max && spec.max_value == f64::NEG_INFINITY {
++        return Err(EngineError::InvalidArgument(
++            "exclude_max=true with max_value=-inf leaves no value".to_string(),
++        ));
++    }
+     let mut min_value = spec.min_value;
+     let mut max_value = spec.max_value;
+     if spec.exclude_min {
+diff --git a/libhegel/tests/c_abi_generate.rs b/libhegel/tests/c_abi_generate.rs
+index 57b6b74c9..449a647c9 100644
+--- a/libhegel/tests/c_abi_generate.rs
++++ b/libhegel/tests/c_abi_generate.rs
+@@ -585,6 +585,42 @@ fn float_draws_respect_spec_and_validate_arguments() {
+                 ),
+                 HEGEL_E_INVALID_ARG
+             );
++            for (width, smallest) in [(32, f64::from(f32::from_bits(1))), (64, f64::from_bits(1))] {
++                assert_eq!(
++                    hegel_generate_float(
++                        ctx,
++                        tc,
++                        width,
++                        f64::INFINITY,
++                        f64::INFINITY,
++                        false,
++                        true,
++                        true,
++                        false,
++                        smallest,
++                        &mut out,
++                    ),
++                    HEGEL_E_INVALID_ARG
++                );
++                assert!(last_error(ctx).contains("exclude_min=true with min_value=inf"));
++                assert_eq!(
++                    hegel_generate_float(
++                        ctx,
++                        tc,
++                        width,
++                        f64::NEG_INFINITY,
++                        f64::NEG_INFINITY,
++                        false,
++                        true,
++                        false,
++                        true,
++                        smallest,
++                        &mut out,
++                    ),
++                    HEGEL_E_INVALID_ARG
++                );
++                assert!(last_error(ctx).contains("exclude_max=true with max_value=-inf"));
++            }
+ 
+             let overran = 'draws: {
+                 let check = |rc: hegel_c::hegel_result_t| match rc {
+@@ -660,6 +696,40 @@ fn float_draws_respect_spec_and_validate_arguments() {
+                     break 'draws true;
+                 }
+                 assert!(out.is_nan() || (f64::from(f32::MIN)..=f64::from(f32::MAX)).contains(&out));
++
++                if check(hegel_generate_float(
++                    ctx,
++                    tc,
++                    64,
++                    f64::NEG_INFINITY,
++                    f64::INFINITY,
++                    false,
++                    true,
++                    false,
++                    true,
++                    f64::from_bits(1),
++                    &mut out,
++                )) {
++                    break 'draws true;
++                }
++                assert!(out < f64::INFINITY);
++
++                if check(hegel_generate_float(
++                    ctx,
++                    tc,
++                    64,
++                    f64::NEG_INFINITY,
++                    f64::INFINITY,
++                    false,
++                    true,
++                    true,
++                    false,
++                    f64::from_bits(1),
++                    &mut out,
++                )) {
++                    break 'draws true;
++                }
++                assert!(out > f64::NEG_INFINITY);
+                 false
+             };
+             if overran {
+diff --git a/libhegel/tests/embedded/native/draws/mod_tests.rs b/libhegel/tests/embedded/native/draws/mod_tests.rs
+index a77ce9fa2..fdd44dcab 100644
+--- a/libhegel/tests/embedded/native/draws/mod_tests.rs
++++ b/libhegel/tests/embedded/native/draws/mod_tests.rs
+@@ -73,6 +73,63 @@ fn bounds_leaving_only_an_infinity_without_infinity_are_an_invalid_argument() {
+     assert_eq!(generate_float(&mut ntc, &spec).unwrap(), f64::INFINITY);
+ }
+ 
++#[test]
++fn excluding_an_infinity_with_nothing_beyond_it_is_an_invalid_argument() {
++    let mut ntc = NativeTestCase::new_random(EngineRng::seeded(3)).unwrap();
++    for width in [32, 64] {
++        for allow_nan in [false, true] {
++            for (bound, exclude_min, expected) in [
++                (f64::INFINITY, true, "exclude_min=true with min_value=inf"),
++                (
++                    f64::NEG_INFINITY,
++                    false,
++                    "exclude_max=true with max_value=-inf",
++                ),
++            ] {
++                let mut spec = float_spec(width, bound, bound);
++                spec.allow_nan = allow_nan;
++                spec.allow_infinity = true;
++                spec.exclude_min = exclude_min;
++                spec.exclude_max = !exclude_min;
++                match generate_float(&mut ntc, &spec) {
++                    Err(EngineError::InvalidArgument(msg)) => {
++                        assert!(msg.contains(expected), "unexpected message: {msg}")
++                    }
++                    other => panic!("expected InvalidArgument, got {other:?}"),
++                }
++            }
++        }
++    }
++}
++
++#[test]
++fn an_excluded_infinity_at_its_own_end_excludes_only_that_infinity() {
++    for width in [32, 64] {
++        let largest = if width == 32 {
++            f64::from(f32::MAX)
++        } else {
++            f64::MAX
++        };
++        let mut ntc = NativeTestCase::new_random(EngineRng::seeded(3)).unwrap();
++        let mut spec = float_spec(width, f64::NEG_INFINITY, f64::INFINITY);
++        spec.allow_infinity = true;
++        spec.exclude_max = true;
++        let below: Vec<f64> = (0..500)
++            .map(|_| generate_float(&mut ntc, &spec).unwrap())
++            .collect();
++        assert!(below.iter().all(|v| *v <= largest));
++        assert!(below.contains(&f64::NEG_INFINITY));
++
++        spec.exclude_max = false;
++        spec.exclude_min = true;
++        let above: Vec<f64> = (0..500)
++            .map(|_| generate_float(&mut ntc, &spec).unwrap())
++            .collect();
++        assert!(above.iter().all(|v| *v >= -largest));
++        assert!(above.contains(&f64::INFINITY));
++    }
++}
++
+ #[test]
+ fn narrow_to_f32_keeps_overflowing_finite_draws_finite() {
+     let snm = f64::from(f32::from_bits(1));

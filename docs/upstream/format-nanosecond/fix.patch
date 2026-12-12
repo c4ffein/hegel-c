@@ -1,0 +1,350 @@
+diff --git a/frontends/rust/tests/test_temporal.rs b/frontends/rust/tests/test_temporal.rs
+index 1fd7cb70e..2458d07ba 100644
+--- a/frontends/rust/tests/test_temporal.rs
++++ b/frontends/rust/tests/test_temporal.rs
+@@ -145,6 +145,14 @@ fn test_values_that_are_not_real_print_their_fields() {
+     assert_eq!(date(2023, 2, 30).to_string(), "2023-02-30");
+     assert_eq!(date(2024, 13, 0).to_string(), "2024-13-00");
+     assert_eq!(time(24, 60, 61, 0).to_string(), "24:60:61");
++    assert_eq!(
++        time(0, 0, 0, 1_000_000_000).to_string(),
++        "00:00:00.1000000000"
++    );
++    assert_eq!(
++        Instant::new(0, 1_000_000_000).to_string(),
++        "1970-01-01T00:00:00.1000000000Z"
++    );
+     assert_eq!(
+         DateTime::new(date(2023, 2, 30), time(25, 0, 0, 0)).to_string(),
+         "2023-02-30T25:00:00"
+diff --git a/libhegel/RELEASE/format-nanosecond-digits.md b/libhegel/RELEASE/format-nanosecond-digits.md
+new file mode 100644
+index 000000000..5ee9d142e
+--- /dev/null
++++ b/libhegel/RELEASE/format-nanosecond-digits.md
+@@ -0,0 +1,5 @@
++RELEASE_TYPE: patch
++
++This patch fixes the text `hegel_format_time`, `hegel_format_datetime`, `hegel_format_timestamp` and `hegel_format_zoned_datetime` give for a `nanosecond` above 999999999. Such a value has ten digits, and its trailing zeros were dropped like those of a valid one, so 1000000000 was printed as `.1`, which is the text of 100000000. It now keeps all ten digits (`00:00:00.1000000000`), so a nanosecond outside the range is never printed as one inside it.
++
++The documentation of `hegel_format_duration` and `hegel_format_offset` now says what they print for a value that is not valid: a duration as the sum of its `seconds` and `nanoseconds`, and an unknown offset as `-00:00` whatever its `seconds`.
+diff --git a/libhegel/docs/datetime.md b/libhegel/docs/datetime.md
+index 91dca1c5e..19f20ca90 100644
+--- a/libhegel/docs/datetime.md
++++ b/libhegel/docs/datetime.md
+@@ -562,10 +562,15 @@ The text is the engine's, not each frontend's: the `hegel_format_*`
+ functions of §7 return it, one per value type, so every frontend prints
+ the same value the same way and none re-implements the rules. Every
+ function is total: a field outside its documented range is printed as it
+-stands, since a failure report must still show a wrong value. Two valid
+-values of a type with the same text are the same value; for a zoned
+-datetime that means the same wall time, offset, zone, kind and fold, the
+-other fields of the struct following from those.
++stands, since a failure report must still show a wrong value. A
++nanosecond above 999999999 keeps all ten of its digits
++(`00:00:00.1000000000`), so that it is not printed as a valid fraction.
++Two texts do not show every field: a duration's is that of its seconds
++plus its nanoseconds, so `{1, -500000000}` is `PT0.5S`, and an unknown
++offset's is `-00:00` whatever its seconds. Two valid values of a type
++with the same text are the same value; for a zoned datetime that means
++the same wall time, offset, zone, kind and fold, the other fields of the
++struct following from those.
+ 
+ | Value | Form | Examples |
+ |---|---|---|
+diff --git a/libhegel/include/hegel.h b/libhegel/include/hegel.h
+index 4e154df59..7b0323764 100644
+--- a/libhegel/include/hegel.h
++++ b/libhegel/include/hegel.h
+@@ -5742,7 +5742,9 @@ hegel_result_t hegel_generate_span(hegel_context_t *ctx,
+  This and the other `hegel_format_*` functions give the text every
+  frontend prints its own temporal value types as, so that a value reads
+  the same in every language. They never fail on a value: a field
+- outside its documented range is printed as it stands.
++ outside its documented range is printed as it stands, unless the
++ function says what it prints instead (`hegel_format_offset` and
++ `hegel_format_duration` do).
+ 
+  Parameters:
+  `out`: Receives the text as a libhegel-allocated
+@@ -5758,7 +5760,9 @@ hegel_result_t hegel_format_date(hegel_context_t *ctx,
+  The canonical text of a time of day: `HH:MM:SS`, followed when the
+  nanosecond is not zero by `.` and its nine digits without trailing
+  zeros. `{2, 30, 0, 0}` is `02:30:00` and `{2, 30, 0, 500000000}` is
+- `02:30:00.5`.
++ `02:30:00.5`. A nanosecond above 999999999 has ten digits and keeps
++ them all, so that it is not printed as a valid fraction:
++ `{0, 0, 0, 1000000000}` is `00:00:00.1000000000`.
+ 
+  Parameters and return codes are as for `hegel_format_date`.
+  */
+@@ -5793,9 +5797,9 @@ hegel_result_t hegel_format_timestamp(hegel_context_t *ctx,
+ /*
+  The canonical text of a UTC offset: `+HH:MM` or `-HH:MM`, followed by
+  `:SS` when the seconds are not zero, and `-00:00` (RFC 3339's unknown
+- offset) when `known` is false. `{19800, true}` is `+05:30`,
+- `{-2670, true}` is `-00:44:30`, `{0, true}` is `+00:00` and
+- `{0, false}` is `-00:00`.
++ offset) when `known` is false, whatever `seconds` is. `{19800, true}`
++ is `+05:30`, `{-2670, true}` is `-00:44:30`, `{0, true}` is `+00:00`
++ and `{0, false}` is `-00:00`.
+ 
+  Parameters and return codes are as for `hegel_format_date`.
+  */
+@@ -5812,6 +5816,11 @@ hegel_result_t hegel_format_offset(hegel_context_t *ctx,
+  `PT24H`: there is no day unit, since a duration is an exact number of
+  seconds.
+ 
++ The text is that of `seconds` plus `nanoseconds`: a value whose fields
++ have opposite signs, or whose `nanoseconds` are a second or more, is
++ printed as that sum and not field by field, so `{1, -500000000}` and
++ `{0, 500000000}` are both `PT0.5S`.
++
+  Parameters and return codes are as for `hegel_format_date`.
+  */
+ hegel_result_t hegel_format_duration(hegel_context_t *ctx,
+diff --git a/libhegel/src/lib.rs b/libhegel/src/lib.rs
+index d04e11d01..4329fe541 100644
+--- a/libhegel/src/lib.rs
++++ b/libhegel/src/lib.rs
+@@ -12002,7 +12002,9 @@ unsafe fn format_value(
+ /// This and the other `hegel_format_*` functions give the text every
+ /// frontend prints its own temporal value types as, so that a value reads
+ /// the same in every language. They never fail on a value: a field
+-/// outside its documented range is printed as it stands.
++/// outside its documented range is printed as it stands, unless the
++/// function says what it prints instead (`hegel_format_offset` and
++/// `hegel_format_duration` do).
+ ///
+ /// Parameters:
+ /// `out`: Receives the text as a libhegel-allocated
+@@ -12026,7 +12028,9 @@ pub unsafe extern "C" fn hegel_format_date(
+ /// The canonical text of a time of day: `HH:MM:SS`, followed when the
+ /// nanosecond is not zero by `.` and its nine digits without trailing
+ /// zeros. `{2, 30, 0, 0}` is `02:30:00` and `{2, 30, 0, 500000000}` is
+-/// `02:30:00.5`.
++/// `02:30:00.5`. A nanosecond above 999999999 has ten digits and keeps
++/// them all, so that it is not printed as a valid fraction:
++/// `{0, 0, 0, 1000000000}` is `00:00:00.1000000000`.
+ ///
+ /// Parameters and return codes are as for `hegel_format_date`.
+ #[unsafe(no_mangle)]
+@@ -12085,9 +12089,9 @@ pub unsafe extern "C" fn hegel_format_timestamp(
+ 
+ /// The canonical text of a UTC offset: `+HH:MM` or `-HH:MM`, followed by
+ /// `:SS` when the seconds are not zero, and `-00:00` (RFC 3339's unknown
+-/// offset) when `known` is false. `{19800, true}` is `+05:30`,
+-/// `{-2670, true}` is `-00:44:30`, `{0, true}` is `+00:00` and
+-/// `{0, false}` is `-00:00`.
++/// offset) when `known` is false, whatever `seconds` is. `{19800, true}`
++/// is `+05:30`, `{-2670, true}` is `-00:44:30`, `{0, true}` is `+00:00`
++/// and `{0, false}` is `-00:00`.
+ ///
+ /// Parameters and return codes are as for `hegel_format_date`.
+ #[unsafe(no_mangle)]
+@@ -12116,6 +12120,11 @@ pub unsafe extern "C" fn hegel_format_offset(
+ /// `PT24H`: there is no day unit, since a duration is an exact number of
+ /// seconds.
+ ///
++/// The text is that of `seconds` plus `nanoseconds`: a value whose fields
++/// have opposite signs, or whose `nanoseconds` are a second or more, is
++/// printed as that sum and not field by field, so `{1, -500000000}` and
++/// `{0, 500000000}` are both `PT0.5S`.
++///
+ /// Parameters and return codes are as for `hegel_format_date`.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn hegel_format_duration(
+diff --git a/libhegel/src/native/draws/format.rs b/libhegel/src/native/draws/format.rs
+index 70e1f2056..5b5dc0c7d 100644
+--- a/libhegel/src/native/draws/format.rs
++++ b/libhegel/src/native/draws/format.rs
+@@ -4,22 +4,29 @@
+ //!
+ //! Every function is total: a field outside the range its type documents
+ //! is printed as it stands rather than refused, since the text is for a
+-//! failure report, where a wrong value must still be shown.
++//! failure report, where a wrong value must still be shown. Two forms
++//! below do not show every field: a duration's text is that of the sum of
++//! its two fields, and an unknown offset's has no seconds.
+ //!
+ //! - A date is `YYYY-MM-DD`, the year four digits from 0 to 9999 and
+ //!   otherwise a sign and at least six digits (ISO 8601's expanded year):
+ //!   `2024-03-10`, `+010000-01-01`, `-000001-12-31`.
+ //! - A time is `HH:MM:SS`, followed when the nanosecond is not zero by `.`
+ //!   and its nine digits without trailing zeros: `02:30:00`, `02:30:00.5`.
++//!   A nanosecond above 999999999 has ten digits and keeps them all, so
++//!   that it is not printed as a valid fraction: `00:00:00.1000000000`.
+ //! - A datetime is the date, `T` and the time.
+ //! - A timestamp is its UTC datetime and `Z`: `1969-12-31T23:59:58.5Z`
+ //!   for `{-2, 500000000}`.
+ //! - An offset is `+HH:MM` or `-HH:MM`, followed by `:SS` when the seconds
+-//!   are not zero, and `-00:00` when unknown: `+05:30`, `-00:44:30`.
++//!   are not zero, and `-00:00` when unknown, whatever its seconds:
++//!   `+05:30`, `-00:44:30`.
+ //! - A duration is ISO 8601's `PT` form in hours, minutes and seconds,
+ //!   each present when not zero, the seconds carrying the fraction, with a
+ //!   leading `-` when negative and `PT0S` for zero: `PT1H30M5.5S`,
+-//!   `-PT0.5S`.
++//!   `-PT0.5S`. The text is that of the seconds plus the nanoseconds, so
++//!   fields of opposite signs, or nanoseconds of a second or more, print
++//!   as that sum: `PT0.5S` for `{1, -500000000}`.
+ //! - A span is its non-zero units, largest first, each the count and the
+ //!   unit's suffix (`y mo w d h m s ms µs ns`), separated by spaces, and
+ //!   `0s` for zero. Signs make the text injective: with no negative unit
+@@ -54,11 +61,15 @@ fn civil_date(year: i64, month: u8, day: u8) -> String {
+ }
+ 
+ /// `.` and the nine digits of `nanosecond` without trailing zeros, or
+-/// nothing when it is zero.
++/// nothing when it is zero. A nanosecond above 999999999 keeps all ten of
++/// its digits, so that its text is not that of a valid nanosecond.
+ fn fraction(nanosecond: u32) -> String {
+     if nanosecond == 0 {
+         return String::new();
+     }
++    if nanosecond > 999_999_999 {
++        return format!(".{nanosecond}");
++    }
+     let digits = format!("{nanosecond:09}");
+     format!(".{}", digits.trim_end_matches('0'))
+ }
+diff --git a/libhegel/tests/c_abi_scalar.rs b/libhegel/tests/c_abi_scalar.rs
+index 2fe50a32b..75be35892 100644
+--- a/libhegel/tests/c_abi_scalar.rs
++++ b/libhegel/tests/c_abi_scalar.rs
+@@ -718,6 +718,9 @@ fn values_format_as_their_canonical_text() {
+             (time(2, 30, 0, 0), "02:30:00"),
+             (time(2, 30, 0, 500_000_000), "02:30:00.5"),
+             (time(23, 59, 59, 999_999_999), "23:59:59.999999999"),
++            (time(24, 60, 61, 0), "24:60:61"),
++            (time(0, 0, 0, 1_000_000_000), "00:00:00.1000000000"),
++            (time(0, 0, 0, 4_294_967_290), "00:00:00.4294967290"),
+         ] {
+             assert_eq!(
+                 text(ctx, |out| hegel_format_time(ctx, value, out)),
+@@ -742,6 +745,13 @@ fn values_format_as_their_canonical_text() {
+                 "1969-12-31T23:59:58.5Z",
+             ),
+             (at(i64::MIN), "-292277022657-01-27T08:29:52Z"),
++            (
++                hegel_timestamp_t {
++                    second: 0,
++                    nanosecond: 1_000_000_000,
++                },
++                "1970-01-01T00:00:00.1000000000Z",
++            ),
+         ] {
+             assert_eq!(
+                 text(ctx, |out| hegel_format_timestamp(ctx, value, out)),
+@@ -753,6 +763,7 @@ fn values_format_as_their_canonical_text() {
+             (-2_670, true, "-00:44:30"),
+             (0, true, "+00:00"),
+             (0, false, "-00:00"),
++            (3_600, false, "-00:00"),
+         ] {
+             let value = hegel_offset_t { seconds, known };
+             assert_eq!(
+@@ -765,6 +776,8 @@ fn values_format_as_their_canonical_text() {
+             (duration(0, -500_000_000), "-PT0.5S"),
+             (duration(0, 0), "PT0S"),
+             (duration(86_400, 0), "PT24H"),
++            (duration(1, -500_000_000), "PT0.5S"),
++            (duration(0, 500_000_000), "PT0.5S"),
+         ] {
+             assert_eq!(
+                 text(ctx, |out| hegel_format_duration(ctx, value, out)),
+diff --git a/libhegel/tests/embedded/native/draws/format_tests.rs b/libhegel/tests/embedded/native/draws/format_tests.rs
+index cf3a7ac5a..226108f9e 100644
+--- a/libhegel/tests/embedded/native/draws/format_tests.rs
++++ b/libhegel/tests/embedded/native/draws/format_tests.rs
+@@ -85,6 +85,81 @@ fn times_drop_the_trailing_zeros_of_the_fraction() {
+     );
+ }
+ 
++#[test]
++fn nanoseconds_above_the_range_keep_their_ten_digits() {
++    for (nanosecond, text) in [
++        (1_000_000_000, "00:00:00.1000000000"),
++        (1_000_000_010, "00:00:00.1000000010"),
++        (1_500_000_000, "00:00:00.1500000000"),
++        (4_000_000_000, "00:00:00.4000000000"),
++        (4_294_967_290, "00:00:00.4294967290"),
++        (u32::MAX, "00:00:00.4294967295"),
++    ] {
++        let t = Time {
++            hour: 0,
++            minute: 0,
++            second: 0,
++            nanosecond,
++        };
++        assert_eq!(time(&t), text);
++    }
++    assert_eq!(
++        datetime(&civil(2024, 3, 10, 2, 30, 0, 1_000_000_000)),
++        "2024-03-10T02:30:00.1000000000"
++    );
++    assert_eq!(
++        timestamp(&Timestamp {
++            second: 0,
++            nanosecond: 1_000_000_000
++        }),
++        "1970-01-01T00:00:00.1000000000Z"
++    );
++    assert_eq!(
++        zoned_datetime(
++            &civil(2024, 3, 10, 1, 30, 0, 1_000_000_000),
++            &known(-18_000),
++            "America/New_York",
++            Kind::Unique,
++            false
++        ),
++        "2024-03-10T01:30:00.1000000000-05:00[America/New_York]"
++    );
++}
++
++#[test]
++fn time_text_tells_every_nanosecond_apart() {
++    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
++    for nanosecond in [
++        0,
++        1,
++        10,
++        100_000_000,
++        100_000_001,
++        150_000_000,
++        200_000_000,
++        429_496_729,
++        999_999_990,
++        999_999_999,
++        1_000_000_000,
++        1_000_000_001,
++        1_000_000_010,
++        1_500_000_000,
++        2_000_000_000,
++        4_294_967_290,
++        u32::MAX,
++    ] {
++        let text = time(&Time {
++            hour: 0,
++            minute: 0,
++            second: 0,
++            nanosecond,
++        });
++        if let Some(other) = seen.insert(text.clone(), nanosecond) {
++            panic!("{text} is both {other} and {nanosecond}");
++        }
++    }
++}
++
+ #[test]
+ fn timestamps_are_their_utc_datetime() {
+     for (second, nanosecond, text) in [
+@@ -167,6 +242,8 @@ fn durations_are_iso_8601_in_hours_minutes_and_seconds() {
+         (1, -500_000_000, "PT0.5S"),
+         (-1, 500_000_000, "-PT0.5S"),
+         (60, -1, "PT59.999999999S"),
++        (0, 1_500_000_000, "PT1.5S"),
++        (1, -1_000_000_000, "PT0S"),
+         (i64::MAX, 999_999_999, "PT2562047788015215H30M7.999999999S"),
+         (
+             i64::MIN,
