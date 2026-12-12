@@ -29,6 +29,20 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 c4ffein"
 SPDX-License-Identifier = "MIT"
 
+# Drafts for upstream (hegeldev/hegel, MIT): reproducers kept exactly as
+# the issue texts inline them, and patches whose context is libhegel source.
+[[annotations]]
+path = ["docs/upstream/**/*.c", "docs/upstream/**/*.py"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 c4ffein"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "docs/upstream/**/*.patch"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Antithesis, LLC", "2026 c4ffein (modifications)"]
+SPDX-License-Identifier = "MIT"
+
 # Patches against Scotch (CeCILL-C): diff context is Scotch source.
 [[annotations]]
 path = "tests/irl/scotch/pins/*.patch"

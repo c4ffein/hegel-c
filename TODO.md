@@ -4,132 +4,131 @@
 
 # TODO
 
+## Choices to make (2026-12-10)
+
+Each waits for a decision, not for work.
+
+1. **The engine's printer.** Mark the 27 printing functions (25 printer,
+   `hegel_test_case_block`, `hegel_test_case_set_worker`) as deliberate in
+   `tools/libhegel-coverage.toml` and keep `hegel_test_case_clone` as the one
+   gap? And add a printf-style note (`hegel_notef`), maybe a name on each
+   `Draw N:` line, as the cheap fix for unreadable reports? (C has no
+   reflection, so binding the printer means test authors hand-write a
+   formatter per struct, which `snprintf` + `hegel_note` already does.)
+2. **The blind benchmark: here or in c4ffein/bugs?** Leaning bugs: it
+   measures the hunting method, not the library, and the answer key
+   (`docs/corpus.toml`, judge briefs, past reports) would then be out of the
+   hunter's checkout by construction. Would move: the corpus, the blind and
+   hunt runs of `docs/runs.toml`, `tools/rediscovery-workflow.js` and the
+   staging tools, probably the `hegel-bughunt` skill. Stays: the library,
+   the pins and their runs, the `hegel` skill. No blind re-run from here
+   until this is settled; the two skill validations below wait on it.
+3. **Committing the 2026-12-09/10 work** (uncommitted: about 3,900 added
+   lines, 62 changed and 26 new files). Proposed split, each green alone:
+   sanitizer build and CI job with the two test fixes; the `maple_prealloc`
+   keyspace fix with its run; temporal values and fault pause; time zones;
+   runner items (profile timeout, clean-fork suite, database test, case
+   teardown); float options and rule weights; Linux harness rebuild;
+   `docs/upstream/` drafts; TODO. Straight to main or a branch, and v0.1.0
+   right after? The two quick-win diffs are kept apart in
+   `.claude/worktrees/qw-a` and `qw-b` (gitignored) until then.
+4. **The four engine reports in `docs/upstream/`**: post them (issue, then
+   pull request) and give each its entry in c4ffein/bugs. Listed under
+   "Engine reports waiting to be sent" below.
+5. **Two old questions**: is the review-readiness packet (below) still
+   wanted, and should the line about commit `5b87b45` go?
+
 ## Next up (2026-10-21)
 
 - **First tag (v0.1.0), which c4ffein/bugs waits for**: every hegel-c pin is
   a witness there with `ref = "pending"`; with a tag, its PLAN Phase 5 can
-  run them on each new upstream release. Ready: the pending work is
-  committed, `make test` and CI are green (e101e84). The libhegel 0.53.2
-  bump is committed (7ce7b56; every Scotch and Linux pin re-run on it, runs
-  `2026-11-30-*-pins-libhegel-0-53-2`). The 0.53.3 bump (2026-12-06) is
-  committed (f76461d the submodule, 0f60ba4 the Makefile); the suites were
-  green on it, no pin was re-run (0.53.3 changes one bounds check: the
-  float bounds `[0.0, -0.0]`, which made `make test` red about one run in
-  thirty through `tests/from-hegel-rust/test_floats_f{32,64}_bounds`, are
-  now an invalid argument, and both tests order their bounds with the sign
-  of zero; `bugs:8c229d24-4b71-4e69-b782-ddcf94bbf1fd`, fixed upstream).
-  The 0.53.5 bump (2026-12-08) is in the working tree: submodule, Makefile
-  and checksums; selftest 61/61, from-hegel-rust 11/11 and mpi 3/3 on the
-  source build, both schema experiments on the prebuilt one (its
-  checksum verifies), the coverage check passes with no new function. Every Scotch and Linux pin was re-run
-  on it, all as expected (runs `2026-12-08-*-pins-libhegel-0-53-5`; the
-  first pin run since 0.53.2, and 0.53.4 changes what every seed generates,
-  see the span-label item below), and `make test-props` is 24 green. Left:
-  commit the bump, tag, say so in the README, and point the witnesses at
-  the tag in c4ffein/bugs.
-- **The `maple_prealloc` pin misses its bug about one run in six.** Unseeded,
-  its buggy state was green once in `make test-pins` on 0.51.2 and red on
-  the retry; on `HEGEL_SEED` 1-6 it is red on five and green on seed 2,
-  identically on 0.51.1, 0.51.2 and 0.53.2 (2026-11-30, where the full
-  run missed it again; all six were red on 0.50.0). libhegel 0.53.4
-  changed what a seed generates, so on 0.53.5 (2026-12-08, run
-  `2026-12-08-linux-pins-libhegel-0-53-5`) the misses moved and the rate
-  did not: seeds 1-6 are all red, seeds 7, 11 and 12 green (9 red of 12),
-  and unseeded it was red in the full run and 11 times of 12 alone. Give
-  the test more cases or a wider budget, as was done for the flaky Scotch
-  witness (run `2026-10-30-scotch-pins`), until seeds 1-12 are all red:
-  six seeds in a row, the earlier bar, is too weak now, since seeds 1-6
-  already pass it by luck.
+  run them on each new upstream release. The engine pin is libhegel 0.53.5,
+  committed (3c2256a), with every Scotch and Linux pin re-run on it (runs
+  `2026-12-08-*-pins-libhegel-0-53-5`). Left: tag, say so in the README,
+  and point the witnesses at the tag in c4ffein/bugs.
 - **Follow-ups of the 2026-11-12 series** (bool + `hegel_draw_url_alloc`,
   per-case timeout, graph bench row) **and of the libhegel 0.51.1 bump**:
   - Commit `5b87b45` is the per-case timeout but carries the message of
     `6c6dd6c` ("hegel_draw_url_alloc: ..."). It is pushed: rewording it
     rewrites main. Decide, or leave it and let this line be the record.
-  - `tests/selftest/test_timeout_hang` cannot pass under
-    `HEGEL_C_FORK=clean`: it prints `shrunk: -1 8`, because the re-executed
-    child does not share the test's mmap. The timeout itself fires there.
-    Report the step another way (a note in the output, as the Scotch
-    reducer test does), or have the test say it needs fast fork.
-  - `timeout_ms` in a profile registered with `hegel_register_profile` is
-    ignored: the profile snapshots engine settings only, and the runner
-    reads the field from the run's own options (read in the code, no test).
-    Carry it with the profile, or say so in `hegel_c.h`.
-- **libhegel coverage (2026-11-08).** hegel-c binds 111 of libhegel 0.50.0's
-  157 functions; the 46 others are listed in `tools/libhegel-coverage.toml`,
-  18 as deliberate (most getters, our own context / label / note / replay,
-  the Unicode version, grammar placeholder markers), 28 as gaps.
-  `make check-libhegel-coverage` fails on a function in neither list, so a
-  bump can't add an unclassified one (`LIBHEGEL_VERSION=<new>` runs it
-  against the new header before bumping). Bound on 2026-11-08: value draws,
-  repeat loops, settings and profiles, events, grammars, `label_combine`.
-  Left:
+- **libhegel coverage.** hegel-c binds 182 of libhegel 0.53.5's 233
+  functions; `tools/libhegel-coverage.toml` lists the 51 others, 23 as
+  deliberate (most getters, our own context / label / note / replay, the
+  Unicode version, grammar placeholder markers, the engine-kept failure
+  output) and 28 as gaps. `make check-libhegel-coverage` fails on a
+  function in neither list, so a bump can't add an unclassified one
+  (`LIBHEGEL_VERSION=<new>` runs it against the new header before bumping).
+  The gaps:
+  - *Arguments passed as constants* (audit of 2026-12-10; the functions are
+    bound, the options are not reachable from `hegel_c.h`):
+    - text: `hegel_draw_text` takes sizes only; the engine's generator also
+      takes a codec (`"ascii"`, `"latin-1"`, `"utf-8"`), a codepoint range,
+      Unicode categories to keep or drop, and characters to include or
+      exclude. The largest of these gaps: ASCII-only or alphabet-restricted
+      strings need a regex today.
+    - regex: always full-match over every non-NUL character; the engine
+      also does search-style matching and takes an alphabet.
+    - booleans: `hegel_draw_bool` is always p = 0.5; the engine takes p.
+    - floats: no smallest nonzero magnitude (hegel-rust's `allow_subnormal`).
+    - stateful: every invariant is `always_check` (the engine can sample
+      them), every rule is in one group, concurrency is fixed at 1 (the
+      last two go with multi-threaded generation).
+    - collections: `hegel_collection_reject` passes no reason.
   - *Multi-threaded generation* (`test_case_clone` / `set_worker` / `block`):
     needs a design for fork mode, where the engine lives in the parent and
     a clone can't be handed to another process. Nofork could use it as is.
   - *Pretty printer* (25 functions): the engine's counterexample printer;
-    hegel-c prints its own report, so low priority.
-  - *New in libhegel 0.51.5 to 0.53 (classified 2026-11-30, 70 functions):* time
-    zones (zone names, zoned datetimes, zone queries, zone sources),
-    timestamps, UTC offsets, durations and calendar spans as draws, weekday
-    / month restrictions on date draws, a precision for time draws (we pass
-    nanoseconds), validators and formatters for all of them, and the
-    Antithesis fault pause. Zone sources take callbacks, so fork mode needs
-    a design; the rest are plain value draws like `hegel_draw_date`.
-- **A span label's value changes what libhegel generates** (found
-  2026-11-30 by the `experiments/libhegel-vs-hegel-c` re-run on 0.53.2,
-  its README has the measurements). `hegel.h` says labels have no meaning
-  beyond identity, but `try_span_mutation` (`native/test_runner.rs`) picks
-  a span group by random index into a hash map keyed by label, so renaming
-  a label changes the cases a seed generates (tree pair, seed 11: first
-  failure at case 16 or 22). Present since at least 0.50.0. A 10-line
-  change (groups in order of first appearance) removes it. Reported as
-  hegeldev/hegel#127 (2026-12-01; the maintainer finds the patch
-  reasonable) and sent as hegeldev/hegel#134 (2026-12-06, open, CI green):
-  the fix, a regression test and a release note. Still present in 0.53.3.
-  It is `bugs:259bd571-1d96-4dec-a913-830fbecbb993`
-  (libhegel-span-mutation-label-order). **Released in libhegel 0.53.4**
-  (2026-12-07; groups in order of first appearance), which hegel-c pins
-  since the 0.53.5 bump. Checked on 0.53.5 (2026-12-08, the source build):
-  over seeds 1-20 the tree pair's lite program runs exactly as many body
-  executions as hegel-c fork and nofork on every seed, seed 11 included
-  (1045, the count the patched 0.53.2 build gave), and the raw program one
-  more. Left: what a seed generates changed once, so re-run the whole of
-  `experiments/libhegel-vs-hegel-c` on 0.53.5 (its numbers and its
-  `include/hegel.h` are still 0.53.2's), drop the label caveat from its
-  README ("Exploration is identical"), and record the upstream state in
-  c4ffein/bugs.
-- **Imperative helpers (2026-10-30).** Main is plain generators now (the
-  schema layer moved to `experiments/`, see its README). What the
-  harnesses read while deciding would have used:
-  - ~~*Per-case allocation*~~ — done 2026-10-30: `hegel_alloc` /
-    `hegel_realloc` / `hegel_free` (`core/hegel_alloc.c`), released by the
-    case drivers on every exit path, in the body's process (no wire op);
-    `tests/selftest/test_alloc_lifetime.c`. Left: port the Scotch props'
-    `goto cleanup` chains where the memory isn't handed to Scotch.
-  - ~~*A recursion helper*~~ — done 2026-10-30: `hegel_draw_recursive` /
-    `hegel_recursive_child`, on `hegel_alloc` (an over-budget attempt
-    longjmps back and its blocks are released by serial; the engine closes
-    its spans). `tests/selftest/test_recursive_{tree,shrinks,misuse}.c`;
-    the raw-protocol tests stay as they are.
-  - *An average-size knob for collections:* the engine aims for ~5
-    elements whatever the max (`length_p_continue` in libhegel's
-    `native/core/state.rs` derives the average from min/max only), and
-    `hegel_new_collection` takes no average. Issue drafted in
-    `docs/upstream/collection-average-size.md` (not posted); until then a
-    drawn length is the way to get large lists.
+    hegel-c prints its own report. Bind it, or list it as deliberate.
+- **Span-label follow-up.** A span label's value used to change what a seed
+  generates (`bugs:259bd571-1d96-4dec-a913-830fbecbb993`, hegeldev/hegel#127,
+  fixed in libhegel 0.53.4, which hegel-c pins since the 0.53.5 bump). Left:
+  re-run the whole of `experiments/libhegel-vs-hegel-c` on 0.53.5 (its
+  numbers and its `include/hegel.h` are still 0.53.2's), drop the label
+  caveat from its README ("Exploration is identical"), and record the
+  upstream state in c4ffein/bugs.
+- **Engine reports waiting to be sent (2026-12-10).** Drafts in
+  `docs/upstream/`, each with a reproducer against raw libhegel 0.53.5,
+  none posted, none with an entry in c4ffein/bugs yet:
+  - `grammar-shrink-cap/`: a grammar string reported far from minimal at
+    the 500-improvement cap (issue, patch, and a request for a per-failure
+    "shrink stopped at a budget" signal). Until a release has the fix,
+    `tests/selftest/test_grammar_shrinks.c` caps `max_size` at 200.
+  - `format-nanosecond/`: a nanosecond above 999999999 ending in zero
+    prints as a valid one (issue, patch).
+  - `float-exclusive-infinity/`: `exclude_min` on `+inf` returns `+inf`
+    (issue, patch). `hegel__serve_op` refuses the two cases itself; drop
+    that once the engine does.
+  - `temporal-shrink/`: three shrink-quality reports, a leap day (issue
+    only), a skipped wall time and a date/time pair (issue and patch each).
+    `tests/selftest/test_temporal_shrink.c` and `test_timezone_shrink.c`
+    assert what the engine does today; tighten them when fixes land.
+- **Scotch props: port the `goto cleanup` chains to `hegel_alloc`** where
+  the memory isn't handed to Scotch.
+- **An average-size knob for collections:** the engine aims for ~5
+  elements whatever the max (`length_p_continue` in libhegel's
+  `native/core/state.rs` derives the average from min/max only), and
+  `hegel_new_collection` takes no average. Issue drafted in
+  `docs/upstream/collection-average-size.md` (not posted); until then a
+  drawn length is the way to get large lists.
 - **Remote-board transport.** The wire protocol in `core/hegel_internal.h`
   is transport-shaped on purpose: run it over serial/TCP with a board in
   the child's role and a watchdog reset in fork's.
 - **hegel-skill C reference.** Add C to the canonical Agent Skill
   (`inspiration/hegel/hegel-skill`, see its CLAUDE.md), local first,
   upstream PR once settled.
-- **Linux harnesses don't rebuild `libhegel_c.a`.** Add the FORCE
-  delegation the other test Makefiles use, once, in
-  `tests/irl/linux/pin.mk`.
-- **ASan/UBSan CI job.** A selftest job with `libhegel_c.a` and the
-  tests built with `-fsanitize=address,undefined`.
-- **Case teardown.** `hegel_set_case_setup` has no partner; add
-  `hegel_set_case_teardown` (from NEXT.md item D, deepstate's `TEST_F`).
+- **Stateful teardown in fork mode (found 2026-12-10).** A state machine's
+  own teardown does not run in fork mode when the case ends by a failure, a
+  discard or an overrun (a probe: 377 teardowns for 1152 cases, against
+  1195 of 1195 in nofork); the comments say "every exit path". Run
+  `tc->cleanup` in the child branch of `hegel__escape`, as
+  `hegel_set_case_teardown` now does for the case hook.
+- **A CI job for `HEGEL_C_FORK=clean make selftest-test`**: the suite
+  passes under clean fork since 2026-12-10 (`tests/selftest/selftest_shared.h`),
+  and nothing keeps it that way.
+- **Skill references for the 2026-12 API**: `.claude/skills/hegel/references/c/`
+  does not mention case teardown, float options, rule weights, the temporal
+  draws beyond `hegel_draw_date`, or time zones, and `porting.md` maps
+  theft's `_post_run` to `hegel_set_case_setup`.
 - **Skill update for the missed bug classes** (2026-05-25 rediscovery,
   targets in `docs/corpus.toml`, pins in `tests/irl/linux/pins/`). Done
   2026-10-26 in `.claude/skills/hegel/SKILL.md`, not yet validated:
@@ -138,9 +137,12 @@
   - reader across teardown (maple_destroy_walk `ea9b77f98d94`, RCU race):
     not a concurrency limit after all, the July run hit it single-threaded by
     holding `rcu_read_lock` across `mtree_destroy`; added as a bug pattern.
-  - maple_prealloc (`fba46a5d83ca`): no lesson yet. Its harness is green on
-    buggy (never reaches the bug), so "draw bookkeeping-state mutators" is a
-    guess; fix the harness first, then see what the miss teaches.
+  - maple_prealloc (`fba46a5d83ca`): no lesson yet. Its harness reaches
+    the bug since 2026-11 and its pin is red on seeds 1-12 since the
+    keyspace fix (run `2026-12-09-linux-pins-maple-prealloc-keyspace`: at
+    64 keys the tree was full after 50 steps and 1.6% of cases reached the
+    bug, 10.4% at 256). What the blind miss teaches is still to be worked
+    out: "draw bookkeeping-state mutators" is a guess.
   The skill text stays generic (no kernel examples): hunters read it, so
   naming a target there would void its blind re-run.
   Validate: re-run bootconfig and maple_destroy_walk blind (fresh agents,
@@ -254,36 +256,10 @@
 ## From FP
 
 - lance combien de fois? parametrisable ou?
-- HEGEL_SELF => prevenir des le debut, parametriser proba
-- link hegel cpp now its out
 - HEGEL protocol?
 - dependency typo?
 - bien preciser version de scotch
 - verifier que les liens sont bons dans le README
---- => schema_api
-- pas d espace avant les parentheses ouvrantes? un petit linter?
-- THREE LAYERS => expliciter que HEGEL_ => shapes
-  - preciser DRAW => shape ou val
-- free pas en macro? bizarre... free schema vs shape => il a raison, j ai toujours pas clean mdr
-- all public api vs all the public api(s) ???
-- hegel_schema_t => expliquer que structures opaques, un peu moins expliciter mais linker vers code
-  - preciser que runtime fait des checks, preciser lesquels?
-- voir les FAST INT, mecanisme de promotion / acceleration => par le choix du compilo?.. comment gerer?
-- dans schema api, facet introduites avant d etres definies?
-- hegel union, untagged... => expliquer au bon moment?...
-  - degager ce dont j ai plus besoin avec les facettes?...
-- scotch src libscotch arch.h => pointer vers classe
-  - classe a des pointeurs de fonction qui permettent de lire l union
-  - arch_mesh_blabla pour voir comment c est instancier
-- But ? => However
-- rappeler les types dans la description des union?
-- C++ => check si moyen de forcer pas de reour a la ligne entre + et +
-- directement lier vers les array, int etc plus tot dans le doc? si besoin?
-- lo et hi? comment gerer le min/max? documenter? je pense que bien gerer mais verifier code + expliciter
-  - en particulier, comment je gere le u64? => expliciter que bien fait
-- Text => review de mon cote
-- metre des regles locales pour une struct? via un callbak? regenerer tant que pas A et B ou blabla?
-- on a skip aux arrays => FACET pas clair! mieux expliquer :)
 
 ## High-leverage next work
 
@@ -294,19 +270,6 @@
 | Embedded-systems demo | **TODO** — pick a target (Modbus / ring buffer / MQTT-SN / reviewer's choice), write 2–3 generators, host-compiled |
 | `docs/review-framing.md` (one-page packet) | **TODO** — per-reviewer specific questions |
 
-### Missing from Go
-
-1. Named "batteries-included" generators. Go ships Binary, Dates, Datetimes, Emails, URLs, Domains, IPAddresses().IPv4()/IPv6().
-C has none. Binary(min, max) is the biggest one for a C library — people test serializers, binary formats, wire protocols, MPI
-buffers. Binary is covered now (`hegel_draw_bytes`); the rest are still missing.
-
-2. Float control. Go has .Min().Max().ExcludeMin().ExcludeMax().AllowNaN(false).AllowInfinity(false). C has
-hegel_draw_float / _double (lo, hi) — inclusive only, no NaN/Inf opt-in (bounded draws never give NaN). For numerical code (Scotch-adjacent, scientific C), NaN
-handling is where bugs live. This is a real gap, not an aesthetic one.
-
-(Run options and regex fullmatch, items 3 and 4 here before, are done: `hegel_run_options`,
-and regex draws are full-match.)
-
 ## API polish
 
 ### Friction backlog from real tests (2026-05-01 burst)
@@ -315,12 +278,10 @@ Five subagents wrote tests against diverse kernel targets (BQL, kfifo,
 bitmap, maple tree, ts_kmp) to collect API friction, not bugs. Votes =
 how many of them hit it independently. `hegel_draw_bytes` (2 votes) shipped
 then, the comparison asserts (`HEGEL_ASSERT_EQ` and friends, 2 votes) on
-2026-11-13; the rest is open. Gen-layer items from that list are gone with the
+2026-11-13, weighted rules (2 votes; `hegel_state_machine_add_rule_with`) on
+2026-12-10; the rest is open. Gen-layer items from that list are gone with the
 old gen layer.
 
-- **Weighted rules:** `hegel_state_machine_add_rule_weighted(sm, name, fn, w)`
-  — 2 votes: tests registered one rule under several names to bias the
-  pick, which pollutes traces.
 - **Invariant context:** let an invariant know which rule just ran (name,
   index) for its message — 2 votes.
 - **Doc: dynamic bounds** — 2 votes: `hegel_draw_int(tc, 0, state->n - 1)`
@@ -412,13 +373,14 @@ would meaningfully cut CI time.
 
 ### Port more hegel-rust tests
 
-See `tests/from-hegel-rust/manifest.md`. Remaining ones need
-features we don't have (`exclude_min`, NaN/inf) or are Rust-specific.
+See `tests/from-hegel-rust/manifest.md`. The exclusive-bound and NaN /
+infinity tests are ported (2026-12-10). Left: `float_nastiness`'s exclusion
+and infinity cases (portable now, they overlap the selftests), the
+`allow_subnormal` ones (no such option here), `with_min` / `with_max`,
+`pbtkit_floats`, `test_shrink_quality/floats.rs`, and the Rust-specific ones.
 
-## TODO
-- [ ] Port more hegel-rust tests — see `tests/from-hegel-rust/manifest.md`. Remaining need features (exclude_min, NaN/inf) or are Rust-specific.
-- [ ] Parallel test execution
-- [ ] Test `HEGEL_DATABASE` replay in fork mode (`test_run_options` covers nofork only)
-- [ ] More Scotch IRL tests — strategy string fuzzing against real parser, mesh partitioning
-- [ ] More IRL targets beyond Scotch in `tests/irl/`
-- [ ] Clean up `graph_gen.h` / `scotch_helpers.h` — currently in the Scotch test harness, contain general patterns (CSR builders, strategy generators) worth extracting or generalizing. See `TODO.md`.
+### More IRL tests
+
+- More Scotch IRL tests: strategy string fuzzing against the real parser,
+  mesh partitioning.
+- More IRL targets beyond Scotch in `tests/irl/`.
