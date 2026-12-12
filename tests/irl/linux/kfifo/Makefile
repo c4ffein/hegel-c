@@ -56,7 +56,7 @@ kfifo.o: $(LINUX)/lib/kfifo.c kfifo_compat.h $(PINNED) \
          include/linux/scatterlist.h include/linux/uaccess.h
 	gcc $(CFLAGS) $(INCLUDES) $(KFIFO_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) kfifo.o
+%: %.c $(HARNESS_OBJS) kfifo.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) $(KFIFO_PRECLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

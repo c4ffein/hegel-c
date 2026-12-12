@@ -52,7 +52,7 @@ interval_tree.o: $(LINUX)/lib/interval_tree.c
 rbtree.o: $(LINUX)/lib/rbtree.c
 	gcc $(CFLAGS) $(INCLUDES) $(KERNEL_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) interval_tree.o rbtree.o
+%: %.c $(HARNESS_OBJS) interval_tree.o rbtree.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

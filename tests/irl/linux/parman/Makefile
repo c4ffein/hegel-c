@@ -55,7 +55,7 @@ all: $(TESTS)
 parman.o: $(LINUX)/lib/parman.c parman_compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(PARMAN_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) parman.o
+%: %.c $(HARNESS_OBJS) parman.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

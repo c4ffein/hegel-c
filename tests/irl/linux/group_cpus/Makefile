@@ -26,7 +26,7 @@ all: $(TESTS)
 group_cpus.o: group_cpus_pinned.c group_cpus_compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -include group_cpus_compat.h -c $< -o $@
 
-%: %.c group_cpus.o
+%: %.c group_cpus.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

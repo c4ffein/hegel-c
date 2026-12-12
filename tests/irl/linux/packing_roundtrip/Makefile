@@ -23,7 +23,7 @@ all: $(TESTS)
 packing_pinned.o: packing_pinned.c compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -I$(LINUX)/include -include compat.h -c -o $@ $<
 
-%: %.c packing_pinned.o
+%: %.c packing_pinned.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< packing_pinned.o $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

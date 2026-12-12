@@ -39,7 +39,7 @@ all: $(TESTS)
 bunzip_shim.o: bunzip_shim.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c -o $@ bunzip_shim.c
 
-%: %.c bunzip_shim.o
+%: %.c bunzip_shim.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

@@ -60,7 +60,7 @@ all: $(TESTS) $(NEG_TESTS)
 btree.o: $(LINUX)/lib/btree.c btree_compat.h include/linux/mempool.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(BTREE_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) btree.o
+%: %.c $(HARNESS_OBJS) btree.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 # ASAN_OPTIONS=detect_leaks=0 because the radix-tree harness's

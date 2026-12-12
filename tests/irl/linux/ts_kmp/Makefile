@@ -58,7 +58,7 @@ ts_kmp_adapter.o: ts_kmp_adapter.c ts_kmp_compat.h $(LINUX)/lib/ts_kmp.c $(PINNE
 ctype.o: $(LINUX)/lib/ctype.c
 	gcc $(CFLAGS) $(INCLUDES) -include $(LINUX)/tools/testing/shared/shared.h -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) ts_kmp_adapter.o ctype.o
+%: %.c $(HARNESS_OBJS) ts_kmp_adapter.o ctype.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

@@ -53,7 +53,7 @@ bch.o: $(LINUX)/lib/bch.c $(PINNED)
 bch_stubs.o: bch_stubs.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) bch.o bch_stubs.o
+%: %.c $(HARNESS_OBJS) bch.o bch_stubs.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

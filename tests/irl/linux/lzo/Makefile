@@ -59,7 +59,7 @@ lzo1x_compress.o: $(LINUX)/lib/lzo/lzo1x_compress.c lzo_compat.h $(PINNED)
 lzo1x_decompress_safe.o: $(LINUX)/lib/lzo/lzo1x_decompress_safe.c lzo_compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(LZO_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) $(LZO_OBJS)
+%: %.c $(HARNESS_OBJS) $(LZO_OBJS) $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

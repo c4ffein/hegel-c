@@ -54,7 +54,7 @@ all: $(TESTS)
 llist.o: $(LINUX)/lib/llist.c llist_compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(LLIST_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) llist.o
+%: %.c $(HARNESS_OBJS) llist.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) $(LLIST_PRECLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

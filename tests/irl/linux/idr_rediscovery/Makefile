@@ -49,7 +49,7 @@ all: $(TESTS)
 idr_buggy.o: idr_pinned.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c -o $@ $<
 
-%: %.c idr_buggy.o $(HARNESS_OBJS)
+%: %.c idr_buggy.o $(HARNESS_OBJS) $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

@@ -40,7 +40,7 @@ TESTS = test_ida_stateful
 
 all: $(TESTS)
 
-%: %.c $(HARNESS_OBJS)
+%: %.c $(HARNESS_OBJS) $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

@@ -35,7 +35,7 @@ all: $(TESTS)
 glob_adapter.o: glob_adapter.c glob_compat.h $(LINUX)/lib/glob.c
 	gcc $(CFLAGS) $(INCLUDES) $(GLOB_PRECLUDES) -c glob_adapter.c -o $@
 
-%: %.c glob_adapter.o
+%: %.c glob_adapter.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

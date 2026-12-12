@@ -56,7 +56,7 @@ bitmap-str.o: $(LINUX)/lib/bitmap-str.c bitmap_compat.h $(PINNED)
 parse_integer.o: parse_integer.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) bitmap-str.o parse_integer.o
+%: %.c $(HARNESS_OBJS) bitmap-str.o parse_integer.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

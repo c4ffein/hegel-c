@@ -44,7 +44,7 @@ TESTS = test_maple_basic
 
 all: $(TESTS)
 
-%: %.c $(HARNESS_OBJS)
+%: %.c $(HARNESS_OBJS) $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

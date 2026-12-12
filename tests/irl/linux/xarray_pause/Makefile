@@ -60,7 +60,7 @@ $(HARNESS_OBJS) &:
 xarray_buggy.o: local-shim.c $(PINNED) | $(HARNESS_OBJS)
 	gcc $(CFLAGS) $(INCLUDES) -c -o $@ local-shim.c
 
-%: %.c xarray_buggy.o $(HARNESS_OBJS)
+%: %.c xarray_buggy.o $(HARNESS_OBJS) $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

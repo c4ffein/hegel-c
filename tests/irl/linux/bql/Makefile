@@ -38,7 +38,7 @@ all: $(TESTS)
 dql.o: $(LINUX)/lib/dynamic_queue_limits.c bql_compat.h trace/events/napi.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(PRECLUDES) -c $< -o $@
 
-%: %.c dql.o
+%: %.c dql.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) $(PRECLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

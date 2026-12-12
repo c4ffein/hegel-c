@@ -34,7 +34,7 @@ all: $(TESTS)
 bootconfig_buggy.o: bootconfig_pinned.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c -o $@ $<
 
-%: %.c bootconfig_buggy.o
+%: %.c bootconfig_buggy.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

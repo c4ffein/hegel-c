@@ -65,7 +65,7 @@ objagg.o: $(LINUX)/lib/objagg.c objagg_compat.h \
           include/trace/events/objagg.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(OBJAGG_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) objagg.o
+%: %.c $(HARNESS_OBJS) objagg.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

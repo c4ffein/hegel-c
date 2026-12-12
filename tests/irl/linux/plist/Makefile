@@ -56,7 +56,7 @@ all: $(TESTS)
 plist.o: $(LINUX)/lib/plist.c plist_compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(PLIST_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) plist.o
+%: %.c $(HARNESS_OBJS) plist.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) $(PLIST_PRECLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

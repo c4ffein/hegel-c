@@ -68,7 +68,7 @@ scatterlist_shim.o: scatterlist_shim.c scatterlist_head_pinned.c $(PINNED) \
                     include/linux/mmzone.h
 	gcc $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-%: %.c scatterlist_shim.o
+%: %.c scatterlist_shim.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

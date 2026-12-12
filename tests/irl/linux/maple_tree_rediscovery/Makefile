@@ -48,7 +48,7 @@ all: $(TESTS)
 maple_buggy.o: local-shim.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c -o $@ local-shim.c
 
-%: %.c maple_buggy.o $(HARNESS_OBJS)
+%: %.c maple_buggy.o $(HARNESS_OBJS) $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

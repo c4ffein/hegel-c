@@ -58,7 +58,7 @@ asn1_encoder.o: $(LINUX)/lib/asn1_encoder.c asn1_compat.h $(PINNED)
 asn1_decoder.o: $(LINUX)/lib/asn1_decoder.c asn1_compat.h $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) $(ASN1_PRECLUDES) -c $< -o $@
 
-%: %.c $(HARNESS_OBJS) asn1_encoder.o asn1_decoder.o
+%: %.c $(HARNESS_OBJS) asn1_encoder.o asn1_decoder.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)

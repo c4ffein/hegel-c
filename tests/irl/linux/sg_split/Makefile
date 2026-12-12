@@ -54,7 +54,7 @@ scatterlist_shim.o: $(SUBSET_DEPS)
 sg_split_pinned.o: sg_split_pinned.c $(PINNED)
 	gcc $(CFLAGS) $(INCLUDES) -c $< -o $@
 
-%: %.c sg_split_pinned.o scatterlist_shim.o
+%: %.c sg_split_pinned.o scatterlist_shim.o $(HEGEL_C_A)
 	gcc $(CFLAGS) $(INCLUDES) -o $@ $< $(LIBS) $(LDFLAGS)
 
 test: $(TESTS)
