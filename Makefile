@@ -42,9 +42,19 @@ SASHIKO_PIN = a434adcd821bbc3767657f8c41e979082acf127a
 CC       ?= gcc
 CFLAGS   ?= -Wall -Wextra -O2
 BUILD    = build
+# SANITIZE=1 builds libhegel_c.a with ASan + UBSan into build/san/, next to
+# the plain build and never in its place (`make selftest-test SANITIZE=1`
+# builds and runs the selftests against it; the engine stays the same
+# uninstrumented build/libhegel.so).  UBSan reports are fatal, so a report
+# from core/ fails the test it happens in.
+SANITIZE ?=
+SAN_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -fno-omit-frame-pointer -g
+LIB_DIR  = $(BUILD)$(if $(SANITIZE),/san)
+LIB_CFLAGS = $(CFLAGS) $(if $(SANITIZE),$(SAN_FLAGS))
 CORE_SRC = core/hegel_engine.c core/hegel_server.c core/hegel_runtime.c \
            core/hegel_runner.c core/hegel_stateful.c core/hegel_alloc.c
-CORE_OBJ = $(patsubst %.c,$(BUILD)/%.o,$(notdir $(CORE_SRC)))
+CORE_OBJ = $(patsubst %.c,$(LIB_DIR)/%.o,$(notdir $(CORE_SRC)))
 
 # Where the engine cdylib is built from.  The Hegel monorepo
 # (hegeldev/hegel: libhegel + the Rust and Python frontends) is a pinned
@@ -109,6 +119,8 @@ help:
 	@echo ""
 	@echo "Examples:"
 	@echo "  make selftest-test            Run selftest suite"
+	@echo "  make selftest-test SANITIZE=1 Run selftest suite with libhegel_c.a and the tests built with ASan + UBSan"
+	@echo "                                (library in build/san/, binaries in tests/selftest/san/; also a CI job)"
 	@echo "  make selftest-clean           Clean selftest binaries"
 	@echo "  make from-hegel-rust-test     Run from-hegel-rust suite"
 	@echo "  make from-hegel-rust-verify   Verify C tests match Rust originals (requires claude)"
@@ -140,22 +152,22 @@ help:
 # editing any header rebuilds exactly the objects that use it.
 DEPFLAGS = -MMD -MP
 
-lib: $(BUILD)/libhegel_c.a
+lib: $(LIB_DIR)/libhegel_c.a
 
 # Rebuilt from scratch: `ar rcs` only adds/replaces members, so an object
 # dropped from CORE_SRC would otherwise linger in the archive and keep
 # resolving symbols locally that a fresh checkout no longer has. The Makefile
 # is a prerequisite because CORE_SRC lives here: dropping a source touches no
 # remaining object, and the archive must still be rebuilt.
-$(BUILD)/libhegel_c.a: $(CORE_OBJ) Makefile
+$(LIB_DIR)/libhegel_c.a: $(CORE_OBJ) Makefile
 	rm -f $@
 	ar rcs $@ $(CORE_OBJ)
 
 # An object whose .d is missing (first build, or built before -MMD) is
 # rebuilt once, so a header edit is never missed.
-$(BUILD)/%.o: core/%.c $(BUILD)/%.d
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) $(DEPFLAGS) -I. -c -o $@ $<
+$(LIB_DIR)/%.o: core/%.c $(LIB_DIR)/%.d
+	@mkdir -p $(LIB_DIR)
+	$(CC) $(LIB_CFLAGS) $(DEPFLAGS) -I. -c -o $@ $<
 
 $(CORE_OBJ:.o=.d): ;
 .PRECIOUS: $(CORE_OBJ:.o=.d)

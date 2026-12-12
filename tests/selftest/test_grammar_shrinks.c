@@ -16,7 +16,12 @@
 **          hegel_draw_grammar and assert paren_depth(s) >= 0.  The
 **          shortest failing string is "((()))": the shrinker must cut
 **          the derivation down to it (siblings dropped, nesting exactly
-**          3).
+**          3).  Strings are capped at MAX_SIZE characters: the engine
+**          stops after 500 improving steps (its MAX_SHRINKS) and drops
+**          siblings one or two at a time, so from an uncapped first
+**          failure of ~3000 characters it stopped ~1300 short of the
+**          minimum (libhegel 0.53.5: HEGEL_SEED=31, and 2 of 24
+**          unseeded runs).
 ** Layer 3: runs it once in fork mode (must fail), then nofork (so the
 **          last failing string is visible to main), prints
 **          "shrunk: <string>" for the Makefile's TESTS_SHRINK check,
@@ -60,15 +65,23 @@ const char *                s)
 
 static const char * PARENS = "start: (\"(\" start \")\")*\n";
 
-static char g_last_failing[256];
+#define MAX_SIZE 200
+
+static char g_last_failing[MAX_SIZE + 1];
 
 static
 void
 testDepth (
 hegel_testcase *            tc)
 {
-  char *              s = hegel_draw_grammar (tc, PARENS, NULL);
-  int                 d = paren_depth (s);
+  hegel_grammar_options o;
+  char *              s;
+  int                 d;
+
+  memset (&o, 0, sizeof o);
+  o.max_size = MAX_SIZE;
+  s = hegel_draw_grammar_with (tc, PARENS, &o);
+  d = paren_depth (s);
 
   if (d < 0)
     snprintf (g_last_failing, sizeof g_last_failing, "%s", s);

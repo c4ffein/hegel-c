@@ -118,6 +118,34 @@ jobs:
       - name: Run selftest suite
         run: make selftest-test
 
+  # The selftest suite again with libhegel_c.a and the tests built with
+  # ASan + UBSan (library in build/san/, binaries in tests/selftest/san/;
+  # the engine is the same uninstrumented libhegel.so).  Same verdicts as
+  # the plain job, plus: a sanitizer report in any test's output is an
+  # error, except in the tests whose function under test is the undefined
+  # behaviour (TESTS_SAN_EXPECTED in tests/selftest/Makefile).  ~5 min.
+  selftest-sanitized:
+    name: Selftest suite (ASan + UBSan)
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download engine
+        uses: actions/download-artifact@v7
+        with:
+          name: libhegel-so
+          path: build/
+
+      # ASan's shadow mapping can collide with 32-bit mmap randomisation on
+      # some runner kernels (the process dies at startup with DEADLYSIGNAL);
+      # 28 bits is what ASan builds of this GCC expect.
+      - name: Lower mmap ASLR entropy for ASan
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Run selftest suite with sanitizers
+        run: make selftest-test SANITIZE=1
+
   from-hegel-rust:
     name: From-hegel-rust suite
     needs: engine

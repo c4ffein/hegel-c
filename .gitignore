@@ -8,6 +8,7 @@ rust-version/target/
 .qemu/
 tests/selftest/test_*
 !tests/selftest/test_*.c
+tests/selftest/san/
 tests/docs/test_*
 !tests/docs/test_*.c
 tests/from-hegel-rust/test_*
