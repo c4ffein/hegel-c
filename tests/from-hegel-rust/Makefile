@@ -24,6 +24,8 @@ HEGEL_TEST_ULIMIT ?= 0
 TESTS_PASS = test_integers_bounds \
              test_floats_f32_bounds \
              test_floats_f64_bounds \
+             test_floats_exclusive_bounds \
+             test_floats_nan_inf \
              test_combinators_filter \
              test_combinators_optional
 
