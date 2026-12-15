@@ -35,27 +35,15 @@
 [[group]]
 name = "settings getters"
 status = "deliberate"
-why = "hegel-c sets settings and reads back only the three its runner acts on itself (show_statistics and nondeterminism_strictness pick the verbosity, print_blob the reproduce line; bound)"
-functions = ["hegel_settings_get_backend", "hegel_settings_get_database",
-  "hegel_settings_get_derandomize",
-  "hegel_settings_get_phases",
-  "hegel_settings_get_report_multiple_failures", "hegel_settings_get_seed",
-  "hegel_settings_get_stop_on_first_failure",
-  "hegel_settings_get_suppress_health_check", "hegel_settings_get_test_cases",
-  "hegel_settings_get_unbounded_choices", "hegel_settings_get_verbosity"]
+why = "the two settings the runner sets itself and hegel_run_options has no field for: verbosity (QUIET, or NORMAL for the engine's notices) and the database (HEGEL_DATABASE, keyed per run). Every other getter is bound, for hegel_resolve_options"
+functions = ["hegel_settings_get_database", "hegel_settings_get_verbosity"]
 
 [[group]]
 name = "own equivalents"
 status = "deliberate"
-why = "hegel-c has its own: one process-wide context for the process lifetime; hegel_label and hegel_label_combine are the same pure FNV-1a hashes in pure C (tests/selftest/test_label_combine.c checks them against the engine's); notes are captured by hegel-c's runner; replay goes through hegel_run_start_blob"
+why = "hegel-c has its own: one process-wide context for the process lifetime; hegel_label and hegel_label_combine are the same pure FNV-1a hashes in pure C, callable where there is no test case and no engine (a static initialiser, a fork child) (tests/selftest/test_label_combine.c checks them against the engine's); replay goes through hegel_run_start_blob"
 functions = ["hegel_context_free", "hegel_label_from_name", "hegel_label_combine",
-  "hegel_note", "hegel_test_case_from_blob"]
-
-[[group]]
-name = "unicode version"
-status = "deliberate"
-why = "C has no host Unicode version, so generators use the engine's newest tables (CLAUDE.md)"
-functions = ["hegel_set_unicode_version"]
+  "hegel_test_case_from_blob"]
 
 [[group]]
 name = "grammar placeholder markers"
@@ -66,14 +54,14 @@ functions = ["hegel_grammar_placeholder"]
 [[group]]
 name = "multi-threaded generation"
 status = "gap"
-why = "test-case blocks and clones handed to worker threads"
-functions = ["hegel_test_case_block", "hegel_test_case_clone", "hegel_test_case_set_worker"]
+why = "a clone of the test case with its own choice sequence, for a worker thread; needs a design for fork mode, where the engine is in the parent (TODO.md)"
+functions = ["hegel_test_case_clone"]
 
 [[group]]
 name = "pretty printer"
-status = "gap"
-why = "the engine's counterexample printer (hegel-c prints its own report: Draw N lines, notes, the assert message)"
-functions = ["hegel_test_case_printer", "hegel_reflow_options_free", "hegel_reflow_options_new",
+status = "deliberate"
+why = "the engine's counterexample printer: a layout engine a frontend drives with a formatter per type, which Rust and Python derive from the type and C cannot, so a C user would hand-write one per struct; hegel-c prints its own report (Draw N lines, notes, the assert message) and hegel_notef is the formatter (decided 2026-12-13). hegel_test_case_block (an indented section) and hegel_test_case_set_worker (a worker prefix) only shape lines printed through that printer"
+functions = ["hegel_test_case_printer", "hegel_test_case_block", "hegel_test_case_set_worker", "hegel_reflow_options_free", "hegel_reflow_options_new",
   "hegel_printer_abort_speculative", "hegel_printer_begin_group",
   "hegel_printer_begin_speculative", "hegel_printer_breakable", "hegel_printer_comment",
   "hegel_printer_commit_speculative", "hegel_printer_deferred", "hegel_printer_end_group",
@@ -84,10 +72,10 @@ functions = ["hegel_test_case_printer", "hegel_reflow_options_free", "hegel_refl
   "hegel_printer_value", "hegel_printer_value_result_free"]
 
 [[group]]
-name = "engine-kept failure output"
+name = "whether a detail is wanted"
 status = "deliberate"
-why = "libhegel 0.52 keeps what a test case printed through the engine's printer and the detail passed to hegel_mark_complete; hegel-c's draw traces and notes are its own lines, kept per origin by its runner and printed with its report, and it passes a summary and a detail with every failure, so it never needs to ask whether the detail is wanted"
-functions = ["hegel_failure_output", "hegel_failure_diagnostic", "hegel_test_case_wants_detail"]
+why = "hegel-c passes a summary and a detail with every failure (they are one snprintf away, no stack trace to render), so it never needs to ask whether the detail is wanted. The engine-kept output itself (hegel_note, hegel_failure_output, hegel_failure_diagnostic) is bound since 2026-12-14"
+functions = ["hegel_test_case_wants_detail"]
 
 [[group]]
 name = "stderr output callback"

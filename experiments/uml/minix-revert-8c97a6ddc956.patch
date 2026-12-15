@@ -1,0 +1,84 @@
+SPDX-License-Identifier: GPL-2.0-only
+SPDX-FileCopyrightText: The Linux kernel authors
+SPDX-FileCopyrightText: 2026 c4ffein (modifications)
+
+The reverse of upstream commit 8c97a6ddc95690a938ded44b4e3202f03f15078c
+("minix: Add required sanity checking to minix_check_superblock()"),
+against fs/minix/inode.c at that commit.  Applied to a second worktree of
+the same tree, it gives the kernel as it was before the fix (the commit
+touches this one file), so the buggy and the fixed User-Mode Linux
+kernels are two builds of one fetch.
+
+Made with: git apply -R <the upstream commit as a patch>; git diff
+
+diff --git a/fs/minix/inode.c b/fs/minix/inode.c
+index c8c6b2135..51ea9bdc8 100644
+--- a/fs/minix/inode.c
++++ b/fs/minix/inode.c
+@@ -170,38 +170,10 @@ static int minix_reconfigure(struct fs_context *fc)
+ static bool minix_check_superblock(struct super_block *sb)
+ {
+ 	struct minix_sb_info *sbi = minix_sb(sb);
+-	unsigned long block;
+ 
+-	if (sbi->s_log_zone_size != 0) {
+-		printk("minix-fs error: zone size must equal block size. "
+-		       "s_log_zone_size > 0 is not supported.\n");
+-		return false;
+-	}
+-
+-	if (sbi->s_ninodes < 1 || sbi->s_firstdatazone <= 4 ||
+-	    sbi->s_firstdatazone >= sbi->s_nzones)
++	if (sbi->s_imap_blocks == 0 || sbi->s_zmap_blocks == 0)
+ 		return false;
+ 
+-	/* Apparently minix can create filesystems that allocate more blocks for
+-	 * the bitmaps than needed.  We simply ignore that, but verify it didn't
+-	 * create one with not enough blocks and bail out if so.
+-	 */
+-	block = minix_blocks_needed(sbi->s_ninodes, sb->s_blocksize);
+-	if (sbi->s_imap_blocks < block) {
+-		printk("MINIX-fs: file system does not have enough "
+-		       "imap blocks allocated. Refusing to mount.\n");
+-		return false;
+-	}
+-
+-	block = minix_blocks_needed(
+-			(sbi->s_nzones - sbi->s_firstdatazone + 1),
+-			sb->s_blocksize);
+-	if (sbi->s_zmap_blocks < block) {
+-		printk("MINIX-fs: file system does not have enough "
+-		       "zmap blocks allocated. Refusing to mount.\n");
+-		return false;
+-	}
+-
+ 	/*
+ 	 * s_max_size must not exceed the block mapping limitation.  This check
+ 	 * is only needed for V1 filesystems, since V2/V3 support an extra level
+@@ -321,6 +293,26 @@ static int minix_fill_super(struct super_block *s, struct fs_context *fc)
+ 	minix_set_bit(0,sbi->s_imap[0]->b_data);
+ 	minix_set_bit(0,sbi->s_zmap[0]->b_data);
+ 
++	/* Apparently minix can create filesystems that allocate more blocks for
++	 * the bitmaps than needed.  We simply ignore that, but verify it didn't
++	 * create one with not enough blocks and bail out if so.
++	 */
++	block = minix_blocks_needed(sbi->s_ninodes, s->s_blocksize);
++	if (sbi->s_imap_blocks < block) {
++		printk("MINIX-fs: file system does not have enough "
++				"imap blocks allocated.  Refusing to mount.\n");
++		goto out_no_bitmap;
++	}
++
++	block = minix_blocks_needed(
++			(sbi->s_nzones - sbi->s_firstdatazone + 1),
++			s->s_blocksize);
++	if (sbi->s_zmap_blocks < block) {
++		printk("MINIX-fs: file system does not have enough "
++				"zmap blocks allocated.  Refusing to mount.\n");
++		goto out_no_bitmap;
++	}
++
+ 	/* set up enough so that it can read an inode */
+ 	s->s_op = &minix_sops;
+ 	s->s_time_min = 0;

@@ -74,14 +74,15 @@ two methods compose, they don't compete.
 5. **Their benchmark corpus is now our rediscovery ground truth.**
    `benchmarks/benchmark.json` (999 unfiltered `Fixes:`-tagged bugs with
    buggy/fix SHAs) subsumes hand-curated shortlists — it contained
-   our hand-picked #1 target, the idr bug, verbatim (`c6e8e595a079`, now in
-   `docs/corpus.toml`).
-   `tools/filter-corpus.py` extracts the PBT-eligible slice (~236 of 999 are
+   our hand-picked #1 target, the idr bug, verbatim (`c6e8e595a079`).
+   The corpus and its tools live in c4ffein/bugs since 2026-12-14
+   (`benchmark/corpus.toml`, `benchmark/tools/`; they read this checkout's
+   pinned sashiko). `filter-corpus.py` there extracts the PBT-eligible slice (~236 of 999 are
    dynamic-class; ~53 in harnessable subsystems) and splits output for blind
    hygiene: `hunt_targets.json` (SHAs + subsystem only, hunter-visible) vs.
    `judge_key.json` (descriptions, judge-only). Protocol details:
    `hegel-bughunt` skill § "Corpus-calibrated hunting". Outputs land in the
-   gitignored `.corpus/` — the description text is Apache-2.0.
+   gitignored `benchmark/.corpus/` there — the description text is Apache-2.0.
 
 ## License note
 

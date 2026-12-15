@@ -2,18 +2,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 c4ffein
 # Part of hegel-c — see hegel/LICENSE for terms.
-"""View and check docs/runs.toml, docs/corpus.toml and the pins' bug references.
+"""View and check docs/runs.toml and the pins' bug references.
 
-docs/runs.toml: each run that pointed hegel-c at bugs, with a verdict per
-target, so a newer hegel-c / skill / model can be checked against an older
-one.  docs/corpus.toml: the rediscovery targets those runs are scored on.
+docs/runs.toml: each replay of known bugs (pin runs, harness runs), with a
+verdict per target, so a newer hegel-c or engine can be checked against an
+older one.  The runs that measure hunting (blind-recall, hunt) and the
+rediscovery corpus they are scored on live in c4ffein/bugs since 2026-12-14
+(benchmark/, with its own copy of this tool).
 
 The bugs themselves are tracked in c4ffein/bugs (private), each with a uuid
-that never changes.  Here a bug is named "bugs:<uuid>": a corpus target's
-`bug`, a run's `found` and result targets, a pin's PIN_BUG.  lint checks the
-form; with a checkout of c4ffein/bugs (HEGEL_BUGS_REPO, default ../bugs) it
-also checks that each uuid exists there (data/uuids.txt), and `runs` prints
-the bugs' slugs.
+that never changes.  Here a bug is named "bugs:<uuid>": a result target, a
+pin's PIN_BUG.  lint checks the form; with a checkout of c4ffein/bugs
+(HEGEL_BUGS_REPO, default ../bugs) it also checks that each uuid exists there
+(data/uuids.txt), and `runs` prints the bugs' slugs.
 
   tools/runs.py runs [--project P]   (targets x runs, regressions flagged)
   tools/runs.py lint
@@ -36,7 +37,6 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "docs" / "runs.toml"
-CORPUS = ROOT / "docs" / "corpus.toml"
 PROJECTS = {"linux", "scotch"}
 
 # ---- bugs (c4ffein/bugs)
@@ -69,27 +69,13 @@ def bug_name(ref: str, bugs: dict[str, str] | None) -> str:
     return slug or ref[:13]
 
 
-# ---- corpus (docs/corpus.toml)
-TGT_REQUIRED = ["title", "subsystem", "classes", "provenance", "tier", "status"]
-TGT_OPTIONAL = ["fixed_by", "bug", "fixed", "author", "source", "harness_dir", "pin",
-                "effort", "mechanism", "harness", "property", "why", "notes"]
-TGT_CLASSES = {"leak", "uaf", "double-free", "oob", "overflow", "off-by-one", "uninit",
-               "null-deref", "hang", "wrong-result", "error-path"}
-TGT_STATUSES = {"candidate", "rediscovered", "harness-only", "missed", "found-novel",
-                "found-and-submitted"}
-TGT_EFFORT = {"ready", "small", "medium", "large"}
-TGT_TIERS = {"A", "B", "C"}
-FOUND = {"found-novel", "found-and-submitted"}       # our own finds (bug = ...)
-
 # ---- runs (docs/runs.toml)
-RUN_KINDS = {"blind-recall", "harness", "pins", "hunt"}
+RUN_KINDS = {"harness", "pins"}
 RUN_REQUIRED = ["id", "date", "kind", "project", "summary"]
-RUN_OPTIONAL = ["blind", "baseline", "hegel_c", "libhegel", "model", "skill", "dir", "found",
-                "notes", "result"]
-RUN_BLIND = {"clean", "leaked"}
+RUN_OPTIONAL = ["baseline", "hegel_c", "libhegel", "dir", "notes", "result"]
 RUNS_DIR = "docs/runs"
-RESULT_KEYS = {"target", "verdict", "blind_credit", "note"}
-HUNT_VERDICTS = ["hit", "partial", "miss", "false-positive"]
+RESULT_KEYS = {"target", "verdict", "note"}
+HARNESS_VERDICTS = ["hit", "partial", "miss", "false-positive"]
 PIN_VERDICTS = ["as-expected", "unexpected"]
 GOOD_VERDICTS = {"hit", "as-expected"}
 
@@ -121,86 +107,29 @@ def pin_vars(ref: str) -> dict[str, str]:
     return out
 
 
-def load_corpus() -> list[dict]:
-    try:
-        with open(CORPUS, "rb") as f:
-            return tomllib.load(f).get("target", [])
-    except OSError:
-        return []
-
-
-def corpus_shas() -> dict[str, dict]:
-    """docs/corpus.toml targets by 12-hex fix SHA."""
-    return {t["fixed_by"][:12]: t for t in load_corpus() if t.get("fixed_by")}
-
-
-def lint_corpus(bugs: dict[str, str] | None, tracked: set[str] | None) -> list[str]:
-    errors: list[str] = []
-    seen: set[str] = set()
-    for i, t in enumerate(load_corpus()):
-        key = t.get("fixed_by") or t.get("bug") or f"#{i + 1}"
-
-        def bad(msg: str, key=key) -> None:
-            errors.append(f"corpus.toml: {key}: {msg}")
-
-        for k in TGT_REQUIRED:
-            if not t.get(k):
-                bad(f"missing {k}")
-        for k in t:
-            if k not in TGT_REQUIRED + TGT_OPTIONAL:
-                bad(f"unknown field {k}")
-        if bool(t.get("fixed_by")) == bool(t.get("bug")):
-            bad("needs exactly one of fixed_by and bug")
-        if t.get("fixed_by") and not re.match(r"^[0-9a-f]{12,40}$", t["fixed_by"]):
-            bad("fixed_by must be 12 to 40 hex digits")
-        k12 = (t.get("fixed_by") or "")[:12] or t.get("bug")
-        if k12 in seen:
-            bad("listed twice")
-        seen.add(k12)
-        for k, allowed in (("tier", TGT_TIERS), ("status", TGT_STATUSES),
-                           ("effort", TGT_EFFORT), ("provenance", {"curated", "found"})):
-            if t.get(k) and t[k] not in allowed:
-                bad(f"{k} must be one of {', '.join(sorted(allowed))}")
-        for c in t.get("classes", []):
-            if c not in TGT_CLASSES:
-                bad(f"class {c} not in {', '.join(sorted(TGT_CLASSES))}")
-        if t.get("fixed") and not re.match(r"^\d{4}-\d{2}-\d{2}$", t["fixed"]):
-            bad("fixed must be YYYY-MM-DD")
-        if t.get("bug"):
-            check_bug(bad, t["bug"], "bug", bugs)
-            if t.get("provenance") != "found":
-                bad("our own find's target has provenance found")
-            if t.get("status") not in FOUND:
-                bad("our own find's target has status found-novel or found-and-submitted")
-        elif t.get("status") in FOUND:
-            bad(f"status {t['status']} is for our own finds (bug = ...)")
-        if t.get("status") in ("rediscovered", "harness-only", "missed") and not t.get("harness_dir"):
-            bad(f"status {t['status']} needs a harness_dir")
-        for k in ("harness_dir", "pin"):
-            p = t.get(k)
-            if not p:
-                continue
-            if not (ROOT / p).exists():
-                bad(f"{k} {p} does not exist")
-            elif tracked is not None and not is_tracked(p, tracked):
-                bad(f"{k} {p} is not in git")
-        pin = t.get("pin")
-        if pin and (ROOT / pin).is_file() and t.get("fixed_by"):
-            if t["fixed_by"][:12] not in (ROOT / pin).read_text(encoding="utf-8"):
-                bad(f"pin {pin} doesn't name fix {t['fixed_by']}")
-        if t.get("harness_dir") and not pin:
-            bad("a target with a harness_dir names its pin")
-    return errors
+def pin_fixes() -> dict[str, str]:
+    """12-hex commit -> the pin file that names it as its upstream fix
+    (PIN_FIX_SHA; or PIN_UPSTREAM_REF / PIN_BUGGY_REF "<sha>^" when our own
+    patch is the fixed state)."""
+    out: dict[str, str] = {}
+    for p in sorted(ROOT.glob(PINS_GLOB)):
+        rel = str(p.relative_to(ROOT))
+        v = pin_vars(rel)
+        for k in ("PIN_FIX_SHA", "PIN_UPSTREAM_REF", "PIN_BUGGY_REF"):
+            m = re.match(r"^([0-9a-f]{12,40})\^?$", v.get(k, ""))
+            if m:
+                out.setdefault(m.group(1)[:12], rel)
+    return out
 
 
 def run_verdicts(kind: str) -> list[str]:
-    return PIN_VERDICTS if kind == "pins" else HUNT_VERDICTS
+    return PIN_VERDICTS if kind == "pins" else HARNESS_VERDICTS
 
 
 def lint_runs(runs: list[dict], bugs: dict[str, str] | None,
               tracked: set[str] | None) -> list[str]:
     errors: list[str] = []
-    shas = corpus_shas()
+    fixes = pin_fixes()
     rids = [r.get("id") for r in runs]
     seen: set[str] = set()
     for i, r in enumerate(runs):
@@ -228,16 +157,10 @@ def lint_runs(runs: list[dict], bugs: dict[str, str] | None,
             bad(f"kind must be one of {', '.join(sorted(RUN_KINDS))}")
         if r.get("project") and r["project"] not in PROJECTS:
             bad(f"project must be one of {', '.join(sorted(PROJECTS))}")
-        if kind == "blind-recall" and r.get("blind") not in RUN_BLIND:
-            bad("blind-recall needs blind = clean | leaked")
-        if kind != "blind-recall" and "blind" in r:
-            bad("blind only applies to blind-recall runs")
         if r.get("baseline") and r["baseline"] not in rids:
             bad(f"baseline {r['baseline']} is not a run")
         if r.get("hegel_c") and not SHA_RE.match(r["hegel_c"]):
             bad("hegel_c must be a commit SHA")
-        for ref in r.get("found", []):
-            check_bug(bad, ref, "found", bugs)
         if r.get("dir"):
             d = r["dir"].rstrip("/")
             if d != f"{RUNS_DIR}/{r.get('id')}":
@@ -247,9 +170,7 @@ def lint_runs(runs: list[dict], bugs: dict[str, str] | None,
             elif tracked is not None and not is_tracked(d, tracked):
                 bad(f"dir {d} is not in git")
         results = r.get("result", [])
-        if kind == "hunt" and results:
-            bad("a hunt has no targets: put what it turned up in found")
-        if kind and kind != "hunt" and not results:
+        if kind and not results:
             bad("no results")
         targets: set[str] = set()
         for res in results:
@@ -266,21 +187,14 @@ def lint_runs(runs: list[dict], bugs: dict[str, str] | None,
                 if not t.endswith(".conf") or "/pins/" not in t or not (ROOT / t).is_file():
                     bad(f"result {t}: not a pin file")
             elif SHA_RE.match(t):
-                if t[:12] not in shas:
-                    bad(f"result {t}: no target with fixed_by {t} in docs/corpus.toml")
+                if t[:12] not in fixes:
+                    bad(f"result {t}: no pin names commit {t} as its fix")
             elif t.startswith("bugs:"):
                 check_bug(bad, t, "result", bugs)
             else:
-                bad(f"result {t}: not a corpus SHA, a bugs:<uuid> or a pin file")
+                bad(f"result {t}: not a pin file, a pin's fix SHA or a bugs:<uuid>")
             if kind and res.get("verdict") not in run_verdicts(kind):
                 bad(f"result {t}: verdict must be {' | '.join(run_verdicts(kind))}")
-            if "blind_credit" in res:
-                if kind != "blind-recall":
-                    bad(f"result {t}: blind_credit only applies to blind-recall runs")
-                elif not isinstance(res["blind_credit"], bool):
-                    bad(f"result {t}: blind_credit must be true or false")
-                elif res["blind_credit"] and res.get("verdict") != "hit":
-                    bad(f"result {t}: blind credit needs a hit")
     linked = {r["dir"].rstrip("/").split("/")[-1] for r in runs if r.get("dir")}
     if (ROOT / RUNS_DIR).is_dir():
         for p in sorted((ROOT / RUNS_DIR).iterdir()):
@@ -290,12 +204,12 @@ def lint_runs(runs: list[dict], bugs: dict[str, str] | None,
     return errors
 
 
-def target_name(t: str, shas: dict[str, dict], bugs: dict[str, str] | None) -> str:
+def target_name(t: str, fixes: dict[str, str], bugs: dict[str, str] | None) -> str:
     if t.startswith("bugs:"):
         return "bug " + bug_name(t, bugs)
-    e = shas.get(t[:12]) if SHA_RE.match(t) else None
-    if e and e.get("harness_dir"):
-        return f"{Path(e['harness_dir']).name} ({t[:12]})"
+    pin = fixes.get(t[:12]) if SHA_RE.match(t) else None
+    if pin:
+        return f"{Path(pin).stem} ({t[:12]})"
     if t.startswith("tests/irl/"):
         return "pin " + Path(t).stem
     return t
@@ -327,20 +241,16 @@ VERDICT_STYLE = {"hit": ("fixed-upstream", "hit"), "partial": ("suspected", "par
 
 def cmd_runs(args) -> int:
     paint = Paint(use_color())
-    shas = corpus_shas()
+    fixes = pin_fixes()
     bugs = known_bugs()
     runs = sorted((r for r in load_runs() if not args.project or r.get("project") == args.project),
                   key=lambda r: (r.get("date", ""), r.get("id", "")))
     print(paint("bold", f"hegel-c runs — {len(runs)}"))
     for n, r in enumerate(runs, 1):
         extra = []
-        if r.get("blind"):
-            extra.append(f"blind: {r['blind']}")
-        for k in ("hegel_c", "libhegel", "model"):
+        for k in ("hegel_c", "libhegel"):
             if r.get(k):
                 extra.append(f"{k} {r[k]}")
-        if r.get("found"):
-            extra.append(f"found {len(r['found'])}")
         print(f" {n:>2}  {r['id']:<26} {r['kind']:<13} {paint('dim', r['summary'])}")
         if extra:
             print(" " * 31 + paint("dim", " · ".join(extra)))
@@ -351,7 +261,7 @@ def cmd_runs(args) -> int:
             if res["target"] not in targets:
                 targets.append(res["target"])
     if targets:
-        names = {t: target_name(t, shas, bugs) for t in targets}
+        names = {t: target_name(t, fixes, bugs) for t in targets}
         w = max(len(v) for v in names.values())
         print()
         print(paint("head", " " * w + "".join(f"{n:>6}" for n, _ in cols)))
@@ -363,17 +273,15 @@ def cmd_runs(args) -> int:
                     cells += paint("dim", f"{'·':>6}")
                     continue
                 style, label = VERDICT_STYLE.get(res.get("verdict"), ("dim", "?"))
-                if res.get("blind_credit"):
-                    label += "*"
                 cells += paint(style, f"{label:>6}")
             print(f"{names[t]:<{w}}{cells}")
-        print(paint("dim", "* blind credit   f+ false positive   · not a target of that run"))
+        print(paint("dim", "f+ false positive   · not a target of that run"))
     regs = regressions(runs)
     if regs:
         print()
         print(paint("head", "regressions"))
         for t, good, later in regs:
-            print(f"  {target_name(t, shas, bugs)}: {paint('fixed-upstream', good)}, then "
+            print(f"  {target_name(t, fixes, bugs)}: {paint('fixed-upstream', good)}, then "
                   f"{paint('confirmed', later)}")
     return 0
 
@@ -413,7 +321,7 @@ def cmd_lint(args) -> int:
     except tomllib.TOMLDecodeError as e:
         print(f"docs/runs.toml: {e}", file=sys.stderr)
         return 1
-    errors = lint_runs(runs, bugs, tracked) + lint_corpus(bugs, tracked) + lint_pins(bugs)
+    errors = lint_runs(runs, bugs, tracked) + lint_pins(bugs)
     for e in errors:
         print(e)
     where = (f"uuids checked against {BUGS_REPO}" if bugs is not None
@@ -421,8 +329,7 @@ def cmd_lint(args) -> int:
     if errors:
         print(f"{len(errors)} problem(s)")
         return 1
-    print(f"runs.toml: {len(runs)} runs, ok; corpus.toml: {len(load_corpus())} targets, ok; "
-          f"pins ok; {where}")
+    print(f"runs.toml: {len(runs)} runs, ok; pins ok; {where}")
     return 0
 
 
@@ -452,7 +359,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("runs", help="docs/runs.toml: each run's verdict per target")
     p.add_argument("--project", choices=sorted(PROJECTS))
-    sub.add_parser("lint", help="check docs/runs.toml, docs/corpus.toml and the pins' PIN_BUG")
+    sub.add_parser("lint", help="check docs/runs.toml and the pins' PIN_BUG")
     args = ap.parse_args()
     return {"runs": cmd_runs, "lint": cmd_lint}[args.cmd](args)
 

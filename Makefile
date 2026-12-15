@@ -106,8 +106,8 @@ help:
 	@echo "                                (tools/libhegel-coverage.toml); LIBHEGEL_VERSION=<new> before a bump, COVERAGE_ARGS=--list"
 	@echo "  check-sashiko                 Report whether upstream sashiko moved past our pinned SHA (see docs/sashiko-gap-analysis.md)"
 	@echo "  check-reuse                   Lint per-file licensing against REUSE.toml + LICENSES/ (needs reuse or uvx)"
-	@echo "  runs                          Targets x runs from docs/runs.toml (what each bug-finding run found), regressions flagged"
-	@echo "  lint-runs                     Check docs/runs.toml, docs/corpus.toml and the pins' PIN_BUG; run in CI"
+	@echo "  runs                          Targets x runs from docs/runs.toml (each replay of the pins of known bugs), regressions flagged"
+	@echo "  lint-runs                     Check docs/runs.toml and the pins' PIN_BUG; run in CI"
 	@echo "  clean-cores                   Remove core dumps from repo root (core.*)"
 	@echo ""
 	@echo "Proxy targets (forwarded to sub-Makefiles):"
@@ -444,9 +444,11 @@ COVERAGE_ARGS ?=
 check-libhegel-coverage:
 	@python3 tools/libhegel-coverage.py $(LIBHEGEL_VERSION) $(COVERAGE_ARGS)
 
-# The bugs hegel-c finds are tracked in c4ffein/bugs (private).  What stays
-# here names them by uuid: docs/runs.toml (each bug-finding run and its
-# verdicts), docs/corpus.toml (rediscovery targets) and the pins' PIN_BUG.
+# The bugs hegel-c finds are tracked in c4ffein/bugs (private), and since
+# 2026-12-14 so is the blind benchmark (the rediscovery corpus and the runs
+# scored on it: benchmark/ there).  What stays here is the replay of known
+# bugs, naming them by uuid: docs/runs.toml (each pin run and harness run,
+# with its verdicts) and the pins' PIN_BUG.
 # tools/runs.py, Python 3.11+; with a c4ffein/bugs checkout (HEGEL_BUGS_REPO,
 # default ../bugs) it also checks each uuid exists there.
 runs:

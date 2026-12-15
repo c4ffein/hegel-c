@@ -83,7 +83,9 @@ printf '%s\n' "$NEW_HASHES" > "$HASH_RECORD"
 #   - c4ffein/bugs (the bugs we found and the patches we sent for them; a
 #     separate private repo — never copied, its path never given)
 #   - tests/irl/*/pins/ (each pin says what its bug is; PIN_BUG names it)
-#   - docs/runs.toml, docs/runs/ (which runs found which bugs, the briefs)
+#   - docs/runs.toml (which pin went red on which bug)
+#   - c4ffein/bugs' benchmark/ (the rediscovery corpus and the blind runs:
+#     same repo as above, never copied)
 #   - docs/* (internal docs)
 #   - tests/* (any of them — would leak example tests / patterns)
 #   - inspiration/* (other than scotch — would leak hegel-skill, theft, etc.)
