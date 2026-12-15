@@ -233,7 +233,7 @@ typedef struct {
 
   int (*test_case_free)           (hg_context *, hg_tc *);
   /* libhegel >= 0.52: does the engine use what this case prints (a case
-  ** stamped for capture does, even in a quiet run)?  Replaces
+  ** stamped for capture does)?  Replaces
   ** hegel_test_case_should_capture. */
   int (*test_case_wants_output)   (hg_context *, const hg_tc *, bool * out);
   /* libhegel >= 0.52: a failing case passes its origin, a one-line
@@ -444,6 +444,13 @@ typedef struct {
   int (*failure_origin)       (hg_context *, const hg_failure *, hg_str * out);
   int (*failure_blob)         (hg_context *, const hg_failure *, const hg_str ** out);
   int (*failure_caveat)       (hg_context *, const hg_failure *, const hg_str ** out);
+  /* what the failure's test case printed (our lines, sent as notes) and
+  ** the detail it was completed with; NULL when the engine kept none */
+  int (*failure_output)       (hg_context *, const hg_failure *, const hg_str ** out);
+  int (*failure_diagnostic)   (hg_context *, const hg_failure *, const hg_str ** out);
+  /* a line of a test case's output: the engine keeps the lines of the
+  ** test cases it stamps, per failure */
+  int (*note)                 (hg_context *, hg_tc *, hg_str text);
 
   /* ---- settings: profiles, from_string and the remaining setters ---- */
   int (*settings_new_for_profile)       (hg_context *, hg_str name, hg_settings ** out);
@@ -459,11 +466,24 @@ typedef struct {
   int (*settings_set_unbounded_choices) (hg_context *, hg_settings *, bool yes);
   int (*settings_set_test_location)     (hg_context *, hg_settings *, hg_str file, uint32_t line,
                                          hg_str class_name, hg_str function);
-  /* read back what profile + env + options resolved to, for the settings
-  ** the runner acts on itself (engine notices, the reproduce line) */
+  /* read back what profile + env + options resolved to: the first three
+  ** for the settings the runner acts on itself (engine notices, the
+  ** reproduce line), all of them for hegel_resolve_options */
   int (*settings_get_show_statistics)   (hg_context *, const hg_settings *, bool * out);
   int (*settings_get_print_blob)        (hg_context *, const hg_settings *, bool * out);
   int (*settings_get_nondeterminism_strictness) (hg_context *, const hg_settings *, uint32_t * out);
+  int (*settings_get_test_cases)        (hg_context *, const hg_settings *, uint64_t * out);
+  int (*settings_get_seed)              (hg_context *, const hg_settings *, uint64_t * out_seed,
+                                         bool * out_has_seed);
+  int (*settings_get_suppress_health_check) (hg_context *, const hg_settings *, uint32_t * out);
+  int (*settings_get_phases)            (hg_context *, const hg_settings *, uint32_t * out);
+  int (*settings_get_report_multiple_failures) (hg_context *, const hg_settings *, bool * out);
+  int (*settings_get_derandomize)       (hg_context *, const hg_settings *, bool * out);
+  int (*settings_get_stop_on_first_failure) (hg_context *, const hg_settings *, bool * out);
+  int (*settings_get_unbounded_choices) (hg_context *, const hg_settings *, bool * out);
+  int (*settings_get_backend)           (hg_context *, const hg_settings *, uint32_t * out);
+  /* the Unicode version the string generators follow, process-wide */
+  int (*set_unicode_version)            (hg_context *, hg_str version);
   /* ---- end settings ---- */
   /* ---- Grammars (libhegel >= 0.50): strings from a Lark grammar ---- */
   int (*grammar_builder_new)     (hg_context *, hg_str text, hg_gbuilder ** out);

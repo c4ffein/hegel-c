@@ -233,6 +233,9 @@ const hg_engine * hg_engine_get (void)
   BIND (failure_origin,             "hegel_failure_origin");
   BIND (failure_blob,               "hegel_failure_reproduction_blob");
   BIND (failure_caveat,             "hegel_failure_caveat");
+  BIND (failure_output,             "hegel_failure_output");
+  BIND (failure_diagnostic,         "hegel_failure_diagnostic");
+  BIND (note,                       "hegel_note");
   /* settings: profiles, from_string and the remaining setters */
   BIND (settings_new_for_profile,   "hegel_settings_new_for_profile");
   BIND (settings_register_profile,  "hegel_settings_register_profile");
@@ -249,6 +252,16 @@ const hg_engine * hg_engine_get (void)
   BIND (settings_get_show_statistics, "hegel_settings_get_show_statistics");
   BIND (settings_get_print_blob,    "hegel_settings_get_print_blob");
   BIND (settings_get_nondeterminism_strictness, "hegel_settings_get_nondeterminism_strictness");
+  BIND (settings_get_test_cases,    "hegel_settings_get_test_cases");
+  BIND (settings_get_seed,          "hegel_settings_get_seed");
+  BIND (settings_get_suppress_health_check, "hegel_settings_get_suppress_health_check");
+  BIND (settings_get_phases,        "hegel_settings_get_phases");
+  BIND (settings_get_report_multiple_failures, "hegel_settings_get_report_multiple_failures");
+  BIND (settings_get_derandomize,   "hegel_settings_get_derandomize");
+  BIND (settings_get_stop_on_first_failure, "hegel_settings_get_stop_on_first_failure");
+  BIND (settings_get_unbounded_choices, "hegel_settings_get_unbounded_choices");
+  BIND (settings_get_backend,       "hegel_settings_get_backend");
+  BIND (set_unicode_version,        "hegel_set_unicode_version");
   /* Grammars */
   BIND (grammar_builder_new,        "hegel_grammar_builder_new");
   BIND (grammar_builder_file,       "hegel_grammar_builder_file");

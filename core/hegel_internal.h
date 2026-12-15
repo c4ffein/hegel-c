@@ -109,6 +109,12 @@
 #define HEGEL_OP_STOPPED      61   /* body aborted after STOP: OVERRUN            */
 #define HEGEL_OP_ASSUME       62   /* assume(false): INVALID                      */
 #define HEGEL_OP_FAIL         63   /* u32 olen, origin, msg: INTERESTING          */
+#define HEGEL_OP_MAIN_RESULT  53   /* u32 k -> the bytes the runner's k-th main()-
+                                   ** level engine query returned (settings
+                                   ** resolved, a version set).  Sent by a fork-
+                                   ** clean child while it replays main(), before
+                                   ** it becomes the test case; served by the
+                                   ** runner itself, not by hegel__serve_op.     */
 #define HEGEL_OP_HEALTH       64   /* str msg: abort run, health failure          */
 /* Events — statistics observations (hegel_event / hegel_event_value).  They
 ** have a response, like TARGET: a bad label or value is a health failure. */
@@ -262,7 +268,9 @@ int              hegel__srv_capture   (const hegel_case_srv * c);
 int              hegel__srv_stop_seen (const hegel_case_srv * c);
 const char *     hegel__srv_iso_site  (const hegel_case_srv * c);
 /* Captured lines, '\n'-separated; ownership moves to the caller. */
-char *           hegel__srv_take_lines (hegel_case_srv * c);
+/* Replace every byte of `s` that is not part of well-formed UTF-8 by '?'
+** (the engine takes strings as UTF-8 and rejects the call otherwise). */
+void             hegel__utf8_clean     (char * s);
 void             hegel__srv_add_line   (hegel_case_srv * c, const char * line, size_t len);
 
 /* The case ended INTERESTING (an assert, hegel_fail, a crash): tell every
@@ -355,6 +363,12 @@ extern char hegel__fail_origin[512];
 
 /* Registered per-case setup hook (hegel_set_case_setup). */
 extern void (*hegel__case_setup)(void);
+
+/* Run the case's cleanup hook (tc->cleanup: a state machine's teardown),
+** at most once per case, in the process that runs the body, on every
+** orderly end of a case: the case drivers after a body that returns,
+** hegel__escape before a fork child sends its verdict. */
+void hegel__case_cleanup_run (hegel_testcase * tc);
 
 /* Run the registered per-case teardown hook (hegel_set_case_teardown),
 ** once per case: the case drivers call it in the process that ran the

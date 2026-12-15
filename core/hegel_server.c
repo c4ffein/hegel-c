@@ -68,7 +68,6 @@ struct hegel_case_srv {
   srv_handle      * handles;
   int               n_handles;
   int               cap_handles;
-  hegel_buf         lines;
   char              iso_site[256];
   int               faults_paused;   /* hegel_pause_faults calls not yet undone */
 };
@@ -80,7 +79,6 @@ hegel_case_srv * hegel__srv_case_new (const hg_engine * e, hg_tc * htc, int capt
   c->e = e;
   c->htc = htc;
   c->capture = capture;
-  hegel__buf_init (&c->lines);
   return c;
 }
 
@@ -111,7 +109,6 @@ void hegel__srv_case_free (hegel_case_srv * c)
   for (int i = 0; i < c->n_handles; i++)
     if (c->handles[i].kind != H_FREE) free_handle (c, &c->handles[i]);
   free (c->handles);
-  hegel__buf_free (&c->lines);
   free (c);
 }
 
@@ -123,21 +120,26 @@ const char * hegel__srv_iso_site (const hegel_case_srv * c)
   return c->iso_site[0] ? c->iso_site : NULL;
 }
 
+/* A line of the test case's output (a draw trace, a note): the engine
+** keeps the lines of the cases it stamped and hands them back with the
+** failure (hegel_failure_output).  It is given the line as it arrives,
+** so a body that crashes right after noting has still said it.  The
+** engine takes UTF-8 only: other bytes become '?'. */
 void hegel__srv_add_line (hegel_case_srv * c, const char * line, size_t len)
 {
   if (!c->capture) return;
-  hegel__buf_put (&c->lines, line, len);
-  hegel__buf_put (&c->lines, "\n", 1);
-}
-
-char * hegel__srv_take_lines (hegel_case_srv * c)
-{
-  char * s = malloc (c->lines.len + 1);
+  char small[512];
+  char * s = len < sizeof small ? small : malloc (len + 1);
   if (!s) abort ();
-  memcpy (s, c->lines.data, c->lines.len);
-  s[c->lines.len] = '\0';
-  hegel__buf_free (&c->lines);
-  return s;
+  memcpy (s, line, len);
+  s[len] = '\0';
+  for (size_t i = 0; i < len; i++)
+    if (!s[i]) s[i] = '?';                    /* a NUL would end hegel__utf8_clean early */
+  hegel__utf8_clean (s);
+  hg_str text = { s, len };
+  if (c->e->note (c->e->ctx, c->htc, text) != HG_OK)
+    fprintf (stderr, "hegel-c: hegel_note: %s\n", hg_last_error (c->e));
+  if (s != small) free (s);
 }
 
 static int64_t add_handle (hegel_case_srv * c, int kind, void * ptr)

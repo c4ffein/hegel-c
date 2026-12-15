@@ -48,6 +48,14 @@ void hegel_set_case_teardown (void (*teardown_fn)(void))
   case_teardown = teardown_fn;
 }
 
+void hegel__case_cleanup_run (hegel_testcase * tc)
+{
+  void (*fn)(void *) = tc->cleanup;
+  if (!fn) return;
+  tc->cleanup = NULL;                  /* once, even if it escapes */
+  fn (tc->cleanup_arg);
+}
+
 void hegel__case_teardown_run (hegel_testcase * tc)
 {
   if (!case_teardown || tc->teardown) return;
@@ -203,9 +211,13 @@ void hegel__escape (hegel_testcase * tc, int code)
   if (tc->rule_escape && code == HEGEL_ESC_ASSUME) longjmp (*tc->rule_escape, code);
 
   if (tc->mode == HEGEL_TC_CHILD || tc->mode == HEGEL_TC_ISO) {
-    /* The body's own process ends here (an isolated block's child never
-    ** ran the body: its parent runs the teardown). */
-    if (tc->mode == HEGEL_TC_CHILD) hegel__case_teardown_run (tc);
+    /* The body's own process ends here: what the case driver runs after
+    ** a body that returns, in the same order (an isolated block's child
+    ** never ran the body: its parent runs both). */
+    if (tc->mode == HEGEL_TC_CHILD) {
+      hegel__case_cleanup_run (tc);
+      hegel__case_teardown_run (tc);
+    }
     fflush (NULL);  /* _exit discards stdio buffers */
     hegel__send_terminal (tc->req_fd, terminal_op (code));
     _exit (0);
@@ -1949,6 +1961,31 @@ char * hegel_draw_grammar (hegel_testcase * tc, const char * grammar, const char
 void hegel_note (hegel_testcase * tc, const char * msg)
 {
   hegel__emit_line (tc, msg);
+}
+
+void hegel_notef (hegel_testcase * tc, const char * fmt, ...)
+{
+  if (!tc->capture) return;             /* not a reported execution: nothing to format */
+  char small[256];
+  va_list ap;
+  va_start (ap, fmt);
+  int n = vsnprintf (small, sizeof small, fmt, ap);
+  va_end (ap);
+  if (n < 0) return;
+  if (n < (int) sizeof small) {
+    hegel__emit_line (tc, small);
+    return;
+  }
+  char * big = malloc ((size_t) n + 1);
+  if (!big) {
+    hegel__emit_line (tc, small);       /* its first 255 bytes rather than nothing */
+    return;
+  }
+  va_start (ap, fmt);
+  vsnprintf (big, (size_t) n + 1, fmt, ap);
+  va_end (ap);
+  hegel__emit_line (tc, big);
+  free (big);
 }
 
 void hegel_assume (hegel_testcase * tc, int condition)

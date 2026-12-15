@@ -15,16 +15,14 @@
 **   directly; failures longjmp back here.  No crash isolation (outside
 **   HEGEL_ISOLATED blocks).
 **
-** Failure output follows the engine's capture contract: only test cases
-** whose output the engine wants (hegel_test_case_wants_output: the ones
-** it stamps for capture) record their notes and draw traces; such a case
-** that fails stores its lines under its origin, and the report prints,
-** for each failure the run surfaced, the lines of the last such
-** execution with that origin (the final replay of the minimal example;
-** the engine guarantees the failure it reports is that execution).
-** Since libhegel 0.52 the engine can keep a case's output itself
-** (hegel_failure_output), but only what goes through its printer; our
-** lines are our own, so we keep them here.
+** Failure output is kept by the engine: only test cases whose output it
+** wants (hegel_test_case_wants_output: the ones it stamps for capture)
+** send their notes and draw traces, each line as an engine note
+** (hegel__srv_add_line); the engine keeps the lines and the failure
+** message of the last such execution of each origin (the final replay of
+** the minimal example) and the report reads them back from the failure
+** (hegel_failure_output, hegel_failure_diagnostic).  It keeps nothing in
+** a quiet run, so runs are at normal verbosity.
 */
 
 #include "hegel_internal.h"
@@ -43,53 +41,45 @@
 #endif
 
 
-/* ---- Captured failure reports, keyed by origin ---- */
+/* ---- What main() learned from the engine, kept for fork-clean children ----
+**
+** A fork-clean child executes the test binary again and replays main()
+** up to its run, but the engine and everything main() told it (profiles,
+** the default profile, a Unicode version) are in the runner.  So a call
+** in main() that returns something the engine said records the result
+** here, in call order, and the child's k-th such call asks the runner for
+** record k over the request pipe it was born with (HEGEL_OP_MAIN_RESULT):
+** it gets exactly what the runner's main() got at that call, whatever
+** main() did to the engine afterwards. */
 
-typedef struct {
-  char * origin;
-  char * msg;
-  char * lines;
-} captured;
+static hegel_buf g_main_log;            /* per call: u32 size, then the bytes */
+static uint32_t  g_main_calls;          /* such calls made by this process    */
 
-static captured * g_caps = NULL;
-static int        g_n_caps = 0;
-
-static void capture_store (const char * origin, const char * msg, char * lines)
+static void main_result_record (const void * data, uint32_t size)
 {
-  for (int i = 0; i < g_n_caps; i++)
-    if (strcmp (g_caps[i].origin, origin) == 0) {
-      free (g_caps[i].msg);
-      free (g_caps[i].lines);
-      g_caps[i].msg = strdup (msg);
-      g_caps[i].lines = lines;
-      return;
+  if (!g_main_log.data) hegel__buf_init (&g_main_log);
+  hegel__buf_put (&g_main_log, &size, sizeof size);
+  hegel__buf_put (&g_main_log, data, size);
+  g_main_calls ++;
+}
+
+/* The runner's answer to HEGEL_OP_MAIN_RESULT; returns the status. */
+static uint8_t main_result_serve (const uint8_t * payload, uint32_t len, hegel_buf * resp)
+{
+  uint32_t k = 0, size;
+  size_t at = 0;
+  if (len != sizeof k) return HEGEL_RESP_ERROR;
+  memcpy (&k, payload, sizeof k);
+  for (uint32_t i = 0; at + sizeof size <= g_main_log.len; i++) {
+    memcpy (&size, g_main_log.data + at, sizeof size);
+    at += sizeof size;
+    if (i == k) {
+      hegel__buf_put (resp, g_main_log.data + at, size);
+      return HEGEL_RESP_OK;
     }
-  g_caps = realloc (g_caps, (size_t) (g_n_caps + 1) * sizeof *g_caps);
-  if (!g_caps) abort ();
-  g_caps[g_n_caps].origin = strdup (origin);
-  g_caps[g_n_caps].msg = strdup (msg);
-  g_caps[g_n_caps].lines = lines;
-  g_n_caps++;
-}
-
-static const captured * capture_find (const char * origin, size_t len)
-{
-  for (int i = 0; i < g_n_caps; i++)
-    if (strlen (g_caps[i].origin) == len && memcmp (g_caps[i].origin, origin, len) == 0)
-      return &g_caps[i];
-  return NULL;
-}
-
-static void capture_clear (void)
-{
-  for (int i = 0; i < g_n_caps; i++) {
-    free (g_caps[i].origin);
-    free (g_caps[i].msg);
-    free (g_caps[i].lines);
+    at += size;
   }
-  free (g_caps);
-  g_caps = NULL;
-  g_n_caps = 0;
+  return HEGEL_RESP_ERROR;
 }
 
 /* ---- Fork-mode parent: serve one child's requests ---- */
@@ -125,7 +115,11 @@ static int serve_child (hegel_case_srv * srv, int req_fd, int resp_fd, hegel_out
 
     resp.len = 0;
     uint8_t st = 0;
-    int kind = hegel__serve_op (srv, h.op, payload.data, h.len, &st, &resp, out);
+    int kind = 0;
+    if (h.op == HEGEL_OP_MAIN_RESULT)
+      st = main_result_serve (payload.data, h.len, &resp);
+    else
+      kind = hegel__serve_op (srv, h.op, payload.data, h.len, &st, &resp, out);
     if (kind == 2) break;          /* terminal */
     if (kind == 1) continue;       /* fire-and-forget */
     hegel_msg_header rh = { st, {0,0,0}, (uint32_t) resp.len };
@@ -262,6 +256,32 @@ static void clean_child_init (void)
   atexit (clean_child_unreached);
 }
 
+/* In a re-exec'd child replaying main(): the result of its next main()-
+** level engine query, from the runner (see main_result_record).  Never
+** returns without it: a main() that asks something else than the runner's
+** did is not replaying. */
+static void main_result_replay (void * data, uint32_t size)
+{
+  uint32_t k = g_main_calls ++;
+  hegel_msg_header h = { HEGEL_OP_MAIN_RESULT, {0,0,0}, sizeof k };
+  if (hegel__write_full (g_clean.req_fd, &h, sizeof h) != 0
+      || hegel__write_full (g_clean.req_fd, &k, sizeof k) != 0
+      || hegel__read_full (g_clean.resp_fd, &h, sizeof h) != 0)
+    _exit (1);
+  if (h.op == HEGEL_RESP_OK && h.len == size) {
+    if (hegel__read_full (g_clean.resp_fd, data, size) != 0) _exit (1);
+    return;
+  }
+  snprintf (hegel__fail_msg, sizeof hegel__fail_msg,
+            "fork-clean: the re-executed test binary's main() made engine query #%u "
+            "(hegel_resolve_options, hegel_set_unicode_version) that the runner's main() "
+            "did not make at that point (main() must do the same things in the same order "
+            "every time)", k + 1);
+  g_clean.active = 0;                         /* said here: not by clean_child_unreached */
+  hegel__send_terminal (g_clean.req_fd, HEGEL_OP_HEALTH);
+  _exit (0);
+}
+
 /* In a re-exec'd child: replay the result of each run before the target
 ** (as the parent got it, so main() takes the same path), become the child
 ** at the target. */
@@ -284,7 +304,7 @@ static int clean_child_run (uint64_t index, void (*test_fn)(hegel_testcase *))
   hegel__current_tc = &tc;
   if (hegel__case_setup) hegel__case_setup ();
   test_fn (&tc);
-  if (tc.cleanup) tc.cleanup (tc.cleanup_arg);
+  hegel__case_cleanup_run (&tc);
   hegel__case_teardown_run (&tc);
   hegel__alloc_release (&tc, 0);
   fflush (NULL);
@@ -353,11 +373,11 @@ static void run_case_forked (hegel_case_srv * srv, void (*test_fn)(hegel_testcas
     hegel__current_tc = &tc;
     if (hegel__case_setup) hegel__case_setup ();
     test_fn (&tc);
-    if (tc.cleanup) tc.cleanup (tc.cleanup_arg);
+    hegel__case_cleanup_run (&tc);
     hegel__case_teardown_run (&tc);
     /* Before the verdict, as in nofork mode.  An escape (_exit) skips
-    ** this (hegel__escape runs the case teardown itself): the process is
-    ** going, and its heap with it. */
+    ** this (hegel__escape runs the cleanup hook and the case teardown
+    ** itself): the process is going, and its heap with it. */
     hegel__alloc_release (&tc, 0);
     fflush (NULL);
     hegel__send_terminal (tc.req_fd, tc.stop_seen ? HEGEL_OP_STOPPED : HEGEL_OP_DONE);
@@ -412,11 +432,7 @@ static void run_case_inproc (hegel_case_srv * srv, void (*test_fn)(hegel_testcas
 
   /* Per-case cleanup runs on every exit path (normal or escape). */
   if (hegel__draws_abandoned) hegel__draws_abandoned ();
-  if (tc.cleanup) {
-    void (*fn)(void *) = tc.cleanup;
-    tc.cleanup = NULL;
-    fn (tc.cleanup_arg);
-  }
+  hegel__case_cleanup_run (&tc);
   hegel__case_teardown_run (&tc);
   /* After the cleanup hook and the case teardown: a stateful teardown may
   ** still read blocks its rules hung on the state. */
@@ -495,9 +511,12 @@ static int report (const hg_engine * e, const hg_result * result, uint64_t run_i
     e->failure_blob (e->ctx, f, &blob);
     e->failure_caveat (e->ctx, f, &caveat);
 
-    const captured * cap = capture_find (origin.data, origin.len);
-    if (cap && cap->lines[0]) {
-      fputs (cap->lines, stdout);
+    const hg_str * lines = NULL, * message = NULL;
+    e->failure_output (e->ctx, f, &lines);
+    e->failure_diagnostic (e->ctx, f, &message);
+    if (lines && lines->len) {
+      fwrite (lines->data, 1, lines->len, stdout);
+      if (lines->data[lines->len - 1] != '\n') fputc ('\n', stdout);
       fflush (stdout);
     }
     if (nf > 1)
@@ -506,7 +525,8 @@ static int report (const hg_engine * e, const hg_result * result, uint64_t run_i
     else
       fprintf (stderr, "\n=== hegel-c: property test FAILED ===\n");
     fprintf (stderr, "origin: %.*s\n", (int) origin.len, origin.data);
-    if (cap && cap->msg[0]) fprintf (stderr, "message: %s\n", cap->msg);
+    if (message && message->len)
+      fprintf (stderr, "message: %.*s\n", (int) message->len, message->data);
     print_str (stderr, "caveat: ", caveat);
     if (print_blob) print_reproduce (blob, run_index);
     e->failure_free (e->ctx, f);
@@ -516,7 +536,7 @@ static int report (const hg_engine * e, const hg_result * result, uint64_t run_i
 
 /* The engine takes strings as UTF-8 and rejects the call otherwise; a
 ** message can carry any byte the test formatted into it. */
-static void utf8_clean (char * s)
+void hegel__utf8_clean (char * s)
 {
   unsigned char * p = (unsigned char *) s;
   while (*p) {
@@ -540,7 +560,7 @@ static void utf8_clean (char * s)
 ** The message stays as the test wrote it, for our report. */
 static void clean_failure (hegel_outcome * out)
 {
-  utf8_clean (out->origin);
+  hegel__utf8_clean (out->origin);
   if (!out->origin[0]) snprintf (out->origin, sizeof out->origin, "failure");
   if (!out->msg[0]) snprintf (out->msg, sizeof out->msg, "%s", out->origin);
 }
@@ -557,7 +577,7 @@ static int complete_case (const hg_engine * e, hg_tc * htc, const hegel_outcome 
 
   char summary[sizeof out->msg], detail[sizeof out->msg];
   snprintf (detail, sizeof detail, "%s", out->msg);
-  utf8_clean (detail);
+  hegel__utf8_clean (detail);
   size_t first = strcspn (detail, "\r\n");
   snprintf (summary, sizeof summary, "%.*s", (int) first, detail);
   if (!summary[0]) snprintf (summary, sizeof summary, "%s", "test case failed");
@@ -822,15 +842,108 @@ static void engine_output (void * user, const char * line, size_t len)
   fprintf (stderr, "%.*s\n", (int) len, line);
 }
 
-/* Engine notices are off (QUIET) unless a setting the engine reports
-** through them resolved on: show_statistics, nondeterminism WARN. */
-static uint32_t run_verbosity (const hg_engine * e, const hg_settings * s)
+/* One failure per run unless asked: the run option, or the engine's own
+** HEGEL_REPORT_MULTIPLE_FAILURES (left as hegel_settings_new read it). */
+static void set_report_multiple (const hg_engine * e, hg_settings * s,
+                                 const hegel_run_options * o)
 {
-  bool stats = false;
-  uint32_t nd = HG_ND_QUIET;
-  e->settings_get_show_statistics (e->ctx, s, &stats);
-  e->settings_get_nondeterminism_strictness (e->ctx, s, &nd);
-  return stats || nd == HG_ND_WARN ? HG_VERBOSITY_NORMAL : HG_VERBOSITY_QUIET;
+  const char * multi_env = getenv ("HEGEL_REPORT_MULTIPLE_FAILURES");
+  if (o->report_multiple)
+    e->settings_set_report_multiple_failures (e->ctx, s, true);
+  else if (!(multi_env && *multi_env))
+    e->settings_set_report_multiple_failures (e->ctx, s, false);
+}
+
+/* A main()-level query: not from a test case (the engine is the
+** runner's, and what a body needs it draws or is given). */
+static void main_level_only (const char * fn)
+{
+  char msg[256];
+  if (!hegel__current_tc) return;
+  snprintf (msg, sizeof msg, "hegel-c: %s inside a test case: call it in main (), before "
+            "the run (it asks the process that owns the engine)", fn);
+  hegel_health_fail (msg);
+}
+
+/* What hegel_resolve_options returns and fills, as one record. */
+typedef struct {
+  int               rc;
+  hegel_run_options o;                        /* its pointers mean nothing here */
+} resolved_options;
+
+int hegel_resolve_options (const hegel_run_options * opts, hegel_run_options * out)
+{
+  static const hegel_run_options defaults;
+  resolved_options r;
+  main_level_only ("hegel_resolve_options");
+  if (!opts) opts = &defaults;
+  memset (&r, 0, sizeof r);
+
+  if (g_clean.active) {
+    main_result_replay (&r, sizeof r);
+  } else {
+    const hg_engine * e = hg_engine_get ();
+    hg_settings * s = e ? settings_from_options (e, opts) : NULL;
+    r.rc = s ? 0 : 1;
+    if (s) {
+      hg_context * x = e->ctx;
+      bool b = false, has_seed = false;
+      uint32_t u = 0;
+      set_report_multiple (e, s, opts);
+      e->settings_get_test_cases (x, s, &r.o.test_cases);
+      e->settings_get_seed (x, s, &r.o.seed, &has_seed);
+      r.o.has_seed = has_seed;
+      if (!has_seed) r.o.seed = 0;
+      e->settings_get_suppress_health_check (x, s, &r.o.suppress_health);
+      e->settings_get_phases (x, s, &u);
+      r.o.skip_phases = HG_PHASE_ALL & ~u;
+      e->settings_get_report_multiple_failures (x, s, &b);
+      r.o.report_multiple = b;
+#define TRI(get, field) (b = false, e->get (x, s, &b), r.o.field = b ? HEGEL_ON : HEGEL_OFF)
+      TRI (settings_get_derandomize, derandomize);
+      TRI (settings_get_stop_on_first_failure, stop_on_first_failure);
+      TRI (settings_get_show_statistics, show_statistics);
+      TRI (settings_get_print_blob, print_blob);
+      TRI (settings_get_unbounded_choices, unbounded_choices);
+#undef TRI
+      e->settings_get_backend (x, s, &r.o.backend);
+      u = 0;
+      e->settings_get_nondeterminism_strictness (x, s, &u);
+      r.o.nondeterminism = u + 1;             /* as settings_from_options maps it */
+      int64_t ms = case_timeout_ms (opts);
+      r.o.timeout_ms = ms ? ms : HEGEL_OFF;
+      e->settings_free (x, s);
+    }
+    main_result_record (&r, sizeof r);
+  }
+
+  if (r.rc == 0 && out) {
+    r.o.profile = opts->profile;              /* as given: the caller's own strings */
+    r.o.settings = opts->settings;
+    r.o.test_file = opts->test_file;
+    r.o.test_line = opts->test_line;
+    r.o.test_function = opts->test_function;
+    *out = r.o;
+  }
+  return r.rc;
+}
+
+int hegel_set_unicode_version (const char * version)
+{
+  int rc;
+  main_level_only ("hegel_set_unicode_version");
+  if (g_clean.active) {
+    main_result_replay (&rc, sizeof rc);
+    return rc;
+  }
+  const hg_engine * e = hg_engine_get ();
+  if (!version) version = "";
+  rc = e ? e->set_unicode_version (e->ctx, HG_STR_Z (version)) != HG_OK : 1;
+  if (e && rc)
+    fprintf (stderr, "hegel-c: hegel_set_unicode_version (\"%s\"): %s\n", version,
+             hg_last_error (e));
+  main_result_record (&rc, sizeof rc);
+  return rc;
 }
 
 int hegel_register_profile (const char * name, const hegel_run_options * opts)
@@ -885,17 +998,16 @@ static int run_property_inner (void (*test_fn)(hegel_testcase *),
 
   hg_settings * s = settings_from_options (e, o);
   if (!s) return 1;
-  e->settings_set_verbosity (x, s, run_verbosity (e, s));
+  /* Normal, never quiet: a quiet run keeps no output for its failures.
+  ** What the engine itself says at this level goes to stderr through
+  ** engine_output: the statistics block, the nondeterminism notice, and
+  ** its warnings that shrinking was stopped for being slow or that a
+  ** reproduce blob's replay left the recorded choices. */
+  e->settings_set_verbosity (x, s, HG_VERBOSITY_NORMAL);
   set_test_location (e, s, o, run_index);
   bool print_blob = true;
   e->settings_get_print_blob (x, s, &print_blob);
-  /* One failure per run unless asked: the run option, or the engine's own
-  ** HEGEL_REPORT_MULTIPLE_FAILURES (left as hegel_settings_new read it). */
-  const char * multi_env = getenv ("HEGEL_REPORT_MULTIPLE_FAILURES");
-  if (o->report_multiple)
-    e->settings_set_report_multiple_failures (x, s, true);
-  else if (!(multi_env && *multi_env))
-    e->settings_set_report_multiple_failures (x, s, false);
+  set_report_multiple (e, s, o);
   /* The example database is opt-in (HEGEL_DATABASE): replaying stored
   ** failures first would make runs depend on what earlier runs saw. */
   const char * db_env = getenv ("HEGEL_DATABASE");
@@ -959,8 +1071,6 @@ static int run_property_inner (void (*test_fn)(hegel_testcase *),
     if (merge_origins && out.status == HG_STATUS_INTERESTING)
       snprintf (out.origin, sizeof out.origin, "%s", "any failure (HEGEL_C_MERGE_ORIGINS)");
     if (out.status == HG_STATUS_INTERESTING) clean_failure (&out);
-    if (capture && out.status == HG_STATUS_INTERESTING)
-      capture_store (out.origin, out.msg, hegel__srv_take_lines (srv));
     hegel__srv_case_free (srv);
 
     int marked = complete_case (e, htc, &out);
@@ -994,7 +1104,6 @@ static int run_property_inner (void (*test_fn)(hegel_testcase *),
     }
   }
 
-  capture_clear ();
   hegel__srv_run_end ();
   e->run_free (x, run);
   e->settings_free (x, s);
