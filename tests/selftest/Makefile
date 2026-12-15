@@ -88,7 +88,10 @@ TESTS_PASS = test_pass_simple \
              test_grammar_parse \
              test_grammar_explicit \
              test_label_combine \
-             test_assert_cmp
+             test_assert_cmp \
+             test_notef \
+             test_unicode_version \
+             test_resolve_options
 
 # Tests that should FAIL (exit non-zero) — hegel detects the bug
 TESTS_FAIL = test_shrink_boundary \

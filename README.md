@@ -84,7 +84,7 @@ Until 2026-10 hegel-c also had a declarative schema layer (`hegel_gen.h`: descri
 
 | Suite | Tests | Command |
 |-------|-------|---------|
-| selftest | 80 (43 PASS, 9 FAIL, 4 CRASH, 13 HEALTH, 11 SHRINK) | `make selftest-test` |
+| selftest | 83 (46 PASS, 9 FAIL, 4 CRASH, 13 HEALTH, 11 SHRINK) | `make selftest-test` |
 | from-hegel-rust | 13 (7 PASS, 6 SHRINK) | `make from-hegel-rust-test` |
 | MPI | 3 (1 mpiexec, 2 spawn) | `make mpi-test` |
 | Scotch IRL | 3 (1 sequential, 1 reducer demo, 1 PT-Scotch MPI) + a 29-test property suite | `make scotch-test` |
@@ -93,7 +93,7 @@ MPI tests use `MPI_Comm_spawn` — no `mpiexec` required for spawn tests. See [d
 
 The Scotch IRL suite is the real-world proof. [`tests/irl/scotch/props/`](tests/irl/scotch/props/) holds one property per Scotch API area over shared graph generators; [`tests/irl/scotch/test_graph_order_shrink.c`](tests/irl/scotch/test_graph_order_shrink.c) rediscovers a real bug in `SCOTCH_graphOrder` from random graphs and shrinks to the 3-vertex minimum. See [`docs/shrinking.md`](docs/shrinking.md) for the walkthrough.
 
-The bugs hegel-c finds (in Linux, Scotch and libhegel) are tracked in [c4ffein/bugs](https://github.com/c4ffein/bugs), a private repo: write-ups, patches as sent, upstream state. What stays here is what keeps hegel-c honest: each bug's pin under `tests/irl/*/pins/` (red on the buggy code, green on the fix when there is one), naming its bug by uuid (`PIN_BUG`), and the run log (`docs/runs.toml`, `make runs`).
+The bugs hegel-c finds (in Linux, Scotch and libhegel) are tracked in [c4ffein/bugs](https://github.com/c4ffein/bugs), a private repo: write-ups, patches as sent, upstream state. What stays here is what keeps hegel-c honest: each bug's pin under `tests/irl/*/pins/` (red on the buggy code, green on the fix when there is one), naming its bug by uuid (`PIN_BUG`), and the log of their replays on each engine version (`docs/runs.toml`, `make runs`). The blind benchmark that measures the hunting (a corpus of known bugs, the runs scored on it) is in c4ffein/bugs too.
 
 ## License
 

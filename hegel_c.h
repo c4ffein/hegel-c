@@ -65,10 +65,8 @@ void hegel_set_case_setup (void (*setup_fn)(void));
 ** the teardown runs there.  (A crash outside a block ends the run.)
 **
 ** Order, at the end of a case:
-**   1. a state machine's teardown (hegel_state_machine_new), when the
-**      driver runs it: every case under the nofork runners, only the
-**      cases that ran to their end under the fork runners (a failure, a
-**      discard or an overrun ends the child without it);
+**   1. a state machine's teardown (hegel_state_machine_new), on the
+**      same ends as this function;
 **   2. this function;
 **   3. the case's hegel_alloc blocks are freed — so it may still read
 **      them;
@@ -298,9 +296,10 @@ typedef struct {
 **      HEGEL_DERANDOMIZE, HEGEL_STATISTICS, HEGEL_PRINT_BLOB, ...);
 **   3. the `settings` string, pair by pair, left to right;
 **   4. the typed fields of hegel_run_options;
-**   5. what the runner owns, whatever came before: the verbosity (QUIET,
-**      or NORMAL when show_statistics or nondeterminism WARN resolved
-**      on), the database (off unless HEGEL_DATABASE names a directory;
+**   5. what the runner owns, whatever came before: the verbosity (always
+**      NORMAL: the engine keeps a failure's output only then, and says
+**      on stderr when it stopped a slow shrink or when a reproduce blob
+**      no longer follows the test's draws), the database (off unless HEGEL_DATABASE names a directory;
 **      the key is "<binary>#<run>"), report_multiple_failures (off
 **      unless report_multiple or HEGEL_REPORT_MULTIPLE_FAILURES), and
 **      the test location.  So `verbosity`, `database`, `database_key`
@@ -352,6 +351,45 @@ int hegel_register_profile (const char * name, const hegel_run_options * opts);
 ** The name need not exist yet (it must when a run starts).  NULL or ""
 ** clears an earlier call.  Returns 0, or 1 with a message on stderr. */
 int hegel_set_default_profile (const char * name);
+
+/* What a run with `opts` (NULL = defaults) would use: *out gets every
+** setting as it resolves through the precedence above, the default
+** profile, hegel.toml and the HEGEL_* environment included.
+**   test_cases, suppress_health, skip_phases, backend, nondeterminism:
+**                      the value in force (never the 0 that means "not set")
+**   has_seed, seed     whether a seed is fixed, and it; a run without one
+**                      picks a fresh seed, which nothing can read in advance
+**   derandomize, stop_on_first_failure, show_statistics, print_blob,
+**   unbounded_choices  HEGEL_ON or HEGEL_OFF
+**   report_multiple    0 or 1, HEGEL_REPORT_MULTIPLE_FAILURES counted
+**   timeout_ms         the per-case deadline in ms (HEGEL_C_TIMEOUT_MS and
+**                      the profile's counted), or HEGEL_OFF for none
+**   profile, settings, test_file, test_line, test_function: as in opts.
+** So a harness can print the configuration it is about to run with, or
+** size its own work on it, and a run given *out is the run opts gives.
+** Not readable here: the engine's verbosity and the database, which the
+** runner sets itself (see "Engine settings and profiles").
+**
+** Returns 0, or 1 with the message a run would print (unknown profile,
+** bad settings string), *out untouched.  Call it in main (): inside a
+** test case it is a health failure.  It reads the state of the moment:
+** a profile registered or made the default later is not seen. */
+int hegel_resolve_options (const hegel_run_options * opts, hegel_run_options * out);
+
+/* The Unicode version the string generators follow, for code under test
+** that has its own Unicode tables (a text shaper, a terminal emulator, a
+** libc's iswalpha): "15.1.0", any version from 14.0.0 up; one newer than
+** the engine knows means its newest.  NULL or "" is the default, the
+** engine's newest (17.0.0 in libhegel 0.53).  It decides which characters
+** the classes of hegel_draw_regex and of grammar terminals hold (\w, \d,
+** \s, word boundaries, case-insensitive matching): a character the
+** version does not know is in none.
+**
+** Process-wide, and read when a run builds its generators: call it in
+** main (), before the runs it is for (inside a test case it is a health
+** failure).  Returns 0, or 1 with a message on stderr (not a version
+** number, or older than 14.0.0). */
+int hegel_set_unicode_version (const char * version);
 
 /* Like hegel_run_test_result / the nofork runner, with options (NULL =
 ** defaults).  Return 0 if the property held, 1 if not. */
@@ -1550,6 +1588,18 @@ void hegel_state_machine_run_nofork_n (hegel_state_machine * sm, uint64_t n_case
 **   hegel_note(tc, buf);
 */
 void hegel_note (hegel_testcase * tc, const char * msg);
+
+/* hegel_note with a printf format: the line is formatted here, whatever
+** its length (no buffer to size, nothing truncated), and only for the
+** executions whose output can end up in the report — on every other
+** test case the call returns before formatting anything.  The arguments
+** are still evaluated on every call, as for any function.
+** Example:
+**   hegel_notef (tc, "graph: %d vertices, %d edges", g->nvert, g->nedges);
+** Like hegel_note it may be called inside HEGEL_ISOLATED, and before a
+** call into crash-prone code so that a crash still reports its input. */
+void hegel_notef (hegel_testcase * tc, const char * fmt, ...)
+  __attribute__ ((format (printf, 2, 3)));
 
 /* ---- Spans ----
 **

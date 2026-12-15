@@ -58,17 +58,17 @@ jobs:
           path: build/libhegel-*-source.so
           if-no-files-found: error
 
-  # The run log, the rediscovery corpus and the pins' bug references
-  # (docs/runs.toml, docs/corpus.toml, PIN_BUG): fields, verdicts, files,
-  # bugs:<uuid> form.  The bugs themselves are in c4ffein/bugs (private, not
-  # checked out here).  Python 3.11+ standard library only; no engine needed.
+  # The log of pin and harness runs and the pins' bug references
+  # (docs/runs.toml, PIN_BUG): fields, verdicts, files, bugs:<uuid> form.
+  # The bugs themselves are in c4ffein/bugs (private, not checked out
+  # here).  Python 3.11+ standard library only; no engine needed.
   runs:
-    name: Runs + corpus
+    name: Runs + pins
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Lint runs, corpus and pins
+      - name: Lint runs and pins
         run: make lint-runs
 
   # The documents against the sources: code snippets in docs/*.md are the
@@ -145,6 +145,28 @@ jobs:
 
       - name: Run selftest suite with sanitizers
         run: make selftest-test SANITIZE=1
+
+  # The selftest suite again with every fork-mode case in a re-executed
+  # child (HEGEL_C_FORK=clean: fork + exec of the test binary, ASLR off).
+  # Same verdicts as the plain job.  What it guards: a test whose main()
+  # shares memory with its cases must do it through
+  # tests/selftest/selftest_shared.h, since every such child runs main()
+  # again.
+  selftest-fork-clean:
+    name: Selftest suite (HEGEL_C_FORK=clean)
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download engine
+        uses: actions/download-artifact@v7
+        with:
+          name: libhegel-so
+          path: build/
+
+      - name: Run selftest suite in fork-clean mode
+        run: HEGEL_C_FORK=clean make selftest-test
 
   from-hegel-rust:
     name: From-hegel-rust suite

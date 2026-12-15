@@ -8,21 +8,23 @@
 
 Each waits for a decision, not for work.
 
-1. **The engine's printer.** Mark the 27 printing functions (25 printer,
-   `hegel_test_case_block`, `hegel_test_case_set_worker`) as deliberate in
-   `tools/libhegel-coverage.toml` and keep `hegel_test_case_clone` as the one
-   gap? And add a printf-style note (`hegel_notef`), maybe a name on each
-   `Draw N:` line, as the cheap fix for unreadable reports? (C has no
-   reflection, so binding the printer means test authors hand-write a
-   formatter per struct, which `snprintf` + `hegel_note` already does.)
-2. **The blind benchmark: here or in c4ffein/bugs?** Leaning bugs: it
-   measures the hunting method, not the library, and the answer key
-   (`docs/corpus.toml`, judge briefs, past reports) would then be out of the
-   hunter's checkout by construction. Would move: the corpus, the blind and
-   hunt runs of `docs/runs.toml`, `tools/rediscovery-workflow.js` and the
-   staging tools, probably the `hegel-bughunt` skill. Stays: the library,
-   the pins and their runs, the `hegel` skill. No blind re-run from here
-   until this is settled; the two skill validations below wait on it.
+1. **The engine's printer.** Decided 2026-12-13: the 27 printing functions
+   (25 printer, `hegel_test_case_block`, `hegel_test_case_set_worker`) are
+   deliberate in `tools/libhegel-coverage.toml`, `hegel_test_case_clone` is
+   the one gap, and `hegel_notef` is the formatter
+   (`tests/selftest/test_notef.c`). Still open: a name on each `Draw N:`
+   line (the draw functions take no name, so it needs new API).
+2. **The blind benchmark: here or in c4ffein/bugs?** Decided 2026-12-14:
+   hunting leaves, replay stays. Moved to `benchmark/` in c4ffein/bugs: the
+   corpus, the blind-recall and hunt runs with their briefs, the corpus
+   tools, `pick-target.py`, `stage-rediscovery.py` and
+   `rediscovery-workflow.js`. Stays: the library, the pins and harnesses,
+   the pin and harness runs (`docs/runs.toml`), both skills, sashiko's pin
+   and `docs/sashiko-gap-analysis.md` (the `hegel-bughunt` skill points at
+   it). Git history here still holds the corpus, so a blind hunter gets an
+   arena (`stage-rediscovery.py`), never a clone. The two skill validations
+   below are recorded there (`benchmark/runs.toml`) when they run. The
+   hunting backlog further down this file has not been moved.
 3. **Committing the 2026-12-09/10 work** (uncommitted: about 3,900 added
    lines, 62 changed and 26 new files). Proposed split, each green alone:
    sanitizer build and CI job with the two test fixes; the `maple_prealloc`
@@ -37,6 +39,51 @@ Each waits for a decision, not for work.
    "Engine reports waiting to be sent" below.
 5. **Two old questions**: is the review-readiness packet (below) still
    wanted, and should the line about commit `5b87b45` go?
+6. **A real kernel as the code under test** (`experiments/uml/`, a spike
+   of 2026-12-14, two targets). A User-Mode Linux kernel is booted per
+   case on a generated filesystem image. Both targets reach the
+   criterion on three seeds: red without the upstream fix with its
+   symptom, green with it, the failure shrunk to one changed field, the
+   red blob not reproducing on the fixed kernel.
+   - `fs/minix` `8c97a6ddc956` (a UBSAN shift in `statfs`), and `fs/adfs`
+     `dd9d3e16c2d5` (a boot block with `nzones = 0`; the kernel faults,
+     no sanitizer needed). About 29 ms per boot and 2,000 cases a minute
+     on a quiet machine, 2.5 times slower with KASAN; the shrink costs
+     1,200 to 2,100 boots.
+   - The second target needed no new idea: 362 lines of its own (314 the
+     image generator) on 1,155 shared.
+   - **By-catch**: the adfs kernel with the fix has three more reports,
+     each shrunk to one field (`README.md` there, "Three more reports").
+     Two are already on the kernel list without a merged fix (the
+     division in `adfs_statfs`, June 2026; the out-of-bounds map read,
+     March 2026). The third, a shift by an unvalidated `log2bpmb`
+     (`fs/adfs/adfs.h:194`), was not found there in a short search: to
+     check on lore, then an entry in c4ffein/bugs and a report if new.
+   - **To decide; recommended 2026-12-14: not a pin kind yet.** A pin of this kind is two
+     kernel builds (about 5 minutes, 3.6 GB), the fix's own commit may not
+     build as UML (one of two here needed an upstream build fix), and the
+     verdict depends on wall time: under a load average above 200 a
+     green run failed on a boot deadline. Next: one target that is not a
+     superblock validator (`fs/squashfs` `fdb24a820a58` is the
+     candidate), then decide; if promoted, as its own project
+     (`tests/irl/linux-uml/`), with the ten things `pin-worktree.sh` and
+     `pin-run.sh` would have to learn listed in that README.
+   - What it asked of the library, none done:
+     - the fork-mode pipe descriptors are not close-on-exec, so a body
+       that execs a program hands them over (the harness closes them
+       itself; fork-clean passes them through an exec on purpose, so the
+       flag has to be cleared there);
+     - `timeout_ms` kills the forked body, not a process the body started;
+     - about 80 lines of "run this argv with a deadline, tell me how it
+       ended, give me its output": written once for both targets, so a
+       cost per pattern, still a candidate helper;
+     - no integer draw biased by magnitude: `hegel_draw_u64 (tc, 0, 255)`
+       is 0 about once in seventy draws, and a bug that needs "exactly 0"
+       in one field of sixty took thousands of cases until the harness
+       drew a bit count first;
+     - no way to say "these origins are known, keep generating": the run
+       stops at the first failing origin, so the harness passes and
+       counts the known ones itself.
 
 ## Next up (2026-10-21)
 
@@ -51,11 +98,11 @@ Each waits for a decision, not for work.
   - Commit `5b87b45` is the per-case timeout but carries the message of
     `6c6dd6c` ("hegel_draw_url_alloc: ..."). It is pushed: rewording it
     rewrites main. Decide, or leave it and let this line be the record.
-- **libhegel coverage.** hegel-c binds 182 of libhegel 0.53.5's 233
-  functions; `tools/libhegel-coverage.toml` lists the 51 others, 23 as
-  deliberate (most getters, our own context / label / note / replay, the
-  Unicode version, grammar placeholder markers, the engine-kept failure
-  output) and 28 as gaps. `make check-libhegel-coverage` fails on a
+- **libhegel coverage.** hegel-c binds 195 of libhegel 0.53.5's 233
+  functions; `tools/libhegel-coverage.toml` lists the 38 others, 37 as
+  deliberate (the verbosity and database getters, our own context / label
+  / replay, grammar placeholder markers, the stderr callback, the pretty
+  printer) and 1 as a gap (`hegel_test_case_clone`). `make check-libhegel-coverage` fails on a
   function in neither list, so a bump can't add an unclassified one
   (`LIBHEGEL_VERSION=<new>` runs it against the new header before bumping).
   The gaps:
@@ -74,11 +121,55 @@ Each waits for a decision, not for work.
       them), every rule is in one group, concurrency is fixed at 1 (the
       last two go with multi-threaded generation).
     - collections: `hegel_collection_reject` passes no reason.
-  - *Multi-threaded generation* (`test_case_clone` / `set_worker` / `block`):
-    needs a design for fork mode, where the engine lives in the parent and
-    a clone can't be handed to another process. Nofork could use it as is.
-  - *Pretty printer* (25 functions): the engine's counterexample printer;
-    hegel-c prints its own report. Bind it, or list it as deliberate.
+  - *Multi-threaded generation* (`hegel_test_case_clone`). **Not merged
+    (decided 2026-12-14, after an adversarial round).** A proof of concept
+    exists, uncommitted, in the worktree
+    `.claude/worktrees/agent-a72f4430506fff199` (`562c0b8` plus the work
+    of 2026-12-14): `hegel_parallel (tc, n, fn, ctx)` runs n threads of
+    one case, each on its own clone; about 460 lines in `core/`, six
+    selftests, passing under nofork, fork and fork-clean, clean under
+    ASan + UBSan and TSan. In fork mode a clone is an entry of the
+    parent's handle table and a wrapper op (`HEGEL_OP_ON_STREAM`) says
+    which stream a request draws from; one mutex covers the pipe round
+    trip (fork) or the whole server (nofork); worker lines reach the
+    engine through the clone, which orders them (`[worker N] Draw 1: 8`,
+    the same bytes under every schedule). The challenge (`challenge/` in
+    that worktree, `make -C challenge run`; about 7,000 runs) held on
+    verdicts, hooks, reports, blobs, the database, leaks and sanitizers,
+    and found why it stays out:
+    - the engine does not keep clones deterministic for every draw:
+      temporal and zoned draws depend on which clone drew first
+      (`docs/upstream/clone-draw-order/`, reproduced on raw libhegel), and
+      pools made by two workers get ids from one counter, so a failing
+      case carries a `nondeterministic failure` caveat (5 of 10 runs
+      nofork, 10 of 10 fork; not reduced to raw libhegel yet);
+    - in the one realistic test (three clients of a locked map), workers
+      gave nothing over drawing on the root and starting plain threads:
+      the data bug shrank the same, and a real race was found less often
+      (14 and 2 of 20 runs against 17 and 20), never shrunk in either;
+    - bugs of its own, each with a reproducer there: `hegel_free` on a
+      block another worker allocated corrupts the heap (`unlink_free`
+      has no owner check); an assume inside `hegel_repeat_run` in a
+      worker discards the case instead of ending the iteration; an
+      engine rejection in one worker hides a sibling's failed assert; a
+      hang in one worker while siblings draw does not finish shrinking;
+    - shrinking costs more than the same draws on the root (9,744
+      executions against 1,444 on one property), and values coupled
+      across workers stop above the minimum (`a0 + a1 > 100` at pairs
+      like 45/56).
+    To reopen: the engine fix for the clone draw order, and a target
+    where per-thread generation beats "draw on the root, then start
+    threads".
+- **SIGPIPE in the fork parent (found by that PoC).** The parent dies of
+  SIGPIPE (exit 141) when it writes a response to a child that is gone.
+  No single-threaded child can cause it (it has stopped asking by then);
+  a body whose own threads draw from the one test case can, and that use
+  is undefined today (segfaults and garbage messages in 20 of 20 runs,
+  with or without the PoC). The PoC's fix blocks SIGPIPE around each
+  response write in `core/hegel_runner.c` (fork mode about 5% slower per
+  draw on medians, ranges overlapping). Worth doing together with a
+  clear health failure for draws from a second thread, blocking the
+  signal once per case rather than per write.
 - **Span-label follow-up.** A span label's value used to change what a seed
   generates (`bugs:259bd571-1d96-4dec-a913-830fbecbb993`, hegeldev/hegel#127,
   fixed in libhegel 0.53.4, which hegel-c pins since the 0.53.5 bump). Left:
@@ -98,6 +189,11 @@ Each waits for a decision, not for work.
   - `float-exclusive-infinity/`: `exclude_min` on `+inf` returns `+inf`
     (issue, patch). `hegel__serve_op` refuses the two cases itself; drop
     that once the engine does.
+  - `clone-draw-order/` (2026-12-14): two clones of one test case draw
+    different dates, times and offsets depending on which clone drew
+    first, against what `hegel.h` says of `hegel_test_case_clone` (issue
+    with the cause, `datetime_parameters` in `core/state.rs`; no patch).
+    hegel-c does not bind clones, so nothing here depends on it.
   - `temporal-shrink/`: three shrink-quality reports, a leap day (issue
     only), a skipped wall time and a date/time pair (issue and patch each).
     `tests/selftest/test_temporal_shrink.c` and `test_timezone_shrink.c`
@@ -116,21 +212,12 @@ Each waits for a decision, not for work.
 - **hegel-skill C reference.** Add C to the canonical Agent Skill
   (`inspiration/hegel/hegel-skill`, see its CLAUDE.md), local first,
   upstream PR once settled.
-- **Stateful teardown in fork mode (found 2026-12-10).** A state machine's
-  own teardown does not run in fork mode when the case ends by a failure, a
-  discard or an overrun (a probe: 377 teardowns for 1152 cases, against
-  1195 of 1195 in nofork); the comments say "every exit path". Run
-  `tc->cleanup` in the child branch of `hegel__escape`, as
-  `hegel_set_case_teardown` now does for the case hook.
-- **A CI job for `HEGEL_C_FORK=clean make selftest-test`**: the suite
-  passes under clean fork since 2026-12-10 (`tests/selftest/selftest_shared.h`),
-  and nothing keeps it that way.
 - **Skill references for the 2026-12 API**: `.claude/skills/hegel/references/c/`
   does not mention case teardown, float options, rule weights, the temporal
   draws beyond `hegel_draw_date`, or time zones, and `porting.md` maps
   theft's `_post_run` to `hegel_set_case_setup`.
 - **Skill update for the missed bug classes** (2026-05-25 rediscovery,
-  targets in `docs/corpus.toml`, pins in `tests/irl/linux/pins/`). Done
+  targets in c4ffein/bugs' `benchmark/corpus.toml`, pins in `tests/irl/linux/pins/`). Done
   2026-10-26 in `.claude/skills/hegel/SKILL.md`, not yet validated:
   - diagnostic content (bootconfig `39ebc8d7f561`): the skill no longer says
     not to check what errors say; "Diagnostic content" property added.
@@ -147,7 +234,7 @@ Each waits for a decision, not for work.
   naming a target there would void its blind re-run.
   Validate: re-run bootconfig and maple_destroy_walk blind (fresh agents,
   harnesses scrubbed of hints) against the updated skill, record in
-  `docs/runs.toml`.
+  c4ffein/bugs' `benchmark/runs.toml`.
 - **Required reachability triage in `hegel-bughunt`.** Every finding gets
   a caller survey ("can any in-tree caller trigger it?") and a "harness
   artifact?" check (re-run against the reference semantics, not only our
@@ -173,10 +260,13 @@ Each waits for a decision, not for work.
   - `qemu`: the `.qemu` VM (validated with libnftables 2026-04-30), a guest
     agent over serial, VM reset as crash isolation. Reaches the syscall and
     netlink surface (nft, net/sched).
-  Prove one bug end to end on `uml` before wiring more. (From the July 2026
+  Prove one bug end to end on `uml` before wiring more: done 2026-12-14 for
+  two filesystem bugs, with an image per boot and no KUnit module
+  (`experiments/uml/`, choice 6 above). (From the July 2026
   `tests/irl/repro-driver` draft; its shim example became the `group_cpus`
   pin, its MPI example duplicated `tests/mpi`.)
-- **Grow the rediscovery corpus** with the deferred filesystem picks: ext4
+- **Grow the rediscovery corpus** (c4ffein/bugs, `benchmark/corpus.toml`;
+  the pins come here) with the deferred filesystem picks: ext4
   do_split, minix superblock, ADFS nzones, squashfs negative offset, UDF
   lengthAllocDescs, HFS+ catalog record, lib/crypto/mpi underflow (2–6 h
   of stubs each, as pins).
@@ -278,7 +368,7 @@ Five subagents wrote tests against diverse kernel targets (BQL, kfifo,
 bitmap, maple tree, ts_kmp) to collect API friction, not bugs. Votes =
 how many of them hit it independently. `hegel_draw_bytes` (2 votes) shipped
 then, the comparison asserts (`HEGEL_ASSERT_EQ` and friends, 2 votes) on
-2026-11-13, weighted rules (2 votes; `hegel_state_machine_add_rule_with`) on
+2026-11-13, `hegel_notef` on 2026-12-13, weighted rules (2 votes; `hegel_state_machine_add_rule_with`) on
 2026-12-10; the rest is open. Gen-layer items from that list are gone with the
 old gen layer.
 

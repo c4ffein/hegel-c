@@ -32,7 +32,10 @@
 **     (the child is gone), every other case does; under nofork with the
 **     crash in a HEGEL_ISOLATED block every case gets one, in the
 **     runner, none in the block's child;
-**   - a state machine: its teardown runs first;
+**   - a state machine: its own teardown runs first, once per case;
+**   - a state machine whose cases are discarded mid-sequence (an
+**     invariant that assumes): its own teardown still runs once per
+**     case, and so does the hook;
 **   - hegel_set_case_teardown (NULL): no teardown, and what it was for
 **     shows: under nofork the handles leak from case to case until the
 **     first property fails.
@@ -95,6 +98,8 @@ typedef struct {
   int leftover;           /* cases that started with handles open */
   int after_machine;      /* teardowns that ran after the state machine's own */
   int machine_after;      /* state machine teardowns that ran after the case teardown */
+  int machine_torn;       /* state machine teardowns */
+  int discards;           /* machine cases about to be discarded by an invariant */
 } Counts;
 
 #define MAGIC 0x7ea4d0b1
@@ -104,6 +109,7 @@ static pid_t    g_body_pid;       /* the rest: this process's view of its curren
 static int *    g_block;
 static int      g_machine_torn;
 static int      g_case_torn;
+static int      g_gives_up;       /* inv_gives_up: 0 not drawn yet, 1 gives up, 2 goes on */
 
 static void case_setup (void)
 {
@@ -113,6 +119,7 @@ static void case_setup (void)
   g_block = NULL;
   g_machine_torn = 0;
   g_case_torn = 0;
+  g_gives_up = 0;
 }
 
 /* A setup hook that cannot set up: the case fails before its body. */
@@ -221,6 +228,7 @@ static void * machine_setup (void)
 
 static void machine_teardown (void * state)
 {
+  g_counts->machine_torn ++;
   if (g_case_torn) g_counts->machine_after ++;
   g_machine_torn = 1;
   free (state);
@@ -250,6 +258,20 @@ static void inv_count (const void * state, hegel_testcase * tc)
   (void) tc;
   for (int i = 0; i < REG_SLOTS; i++) n += held[i];
   HEGEL_ASSERT (n == reg_count (), "model holds %d handles, the table %d", n, reg_count ());
+}
+
+/* A caller that gives up: about one case in four is abandoned at its
+** first open handle, handle open, state not freed.  Which cases is a draw
+** of the case's own, made once (on the initial state), so the share of
+** discards does not depend on which rules the engine enables. */
+static void inv_gives_up (const void * state, hegel_testcase * tc)
+{
+  (void) state;
+  if (!g_gives_up) g_gives_up = hegel_draw_int (tc, 0, 3) == 0 ? 1 : 2;
+  if (g_gives_up == 1 && reg_count () >= 1) {
+    g_counts->discards ++;
+    hegel_assume (tc, 0);
+  }
 }
 
 /* ---- Layer 3: runner ---- */
@@ -350,10 +372,32 @@ static void check_mode (int use_fork)
     c = g_counts;
     check (c->teardowns == c->setups && c->setups >= 50 && c->wrong_process == 0, m,
            "state machine: one teardown per case");
-    check (c->machine_after == 0 && c->after_machine > 0
-           && (use_fork || c->after_machine == c->teardowns), m,
-           "state machine: its own teardown runs first");
+    check (c->machine_torn == c->bodies && c->machine_after == 0
+           && c->after_machine == c->teardowns, m,
+           "state machine: its own teardown runs first, once per case");
     check (c->leftover == 0, m, "state machine: no handle left for the next case");
+  }
+
+  {
+    hegel_state_machine * sm = hegel_state_machine_new (machine_setup, machine_teardown);
+    hegel_state_machine_add_rule (sm, "open", rule_open);
+    hegel_state_machine_add_rule (sm, "close", rule_close);
+    hegel_state_machine_add_invariant (sm, "count", inv_count);
+    hegel_state_machine_add_invariant (sm, "gives up", inv_gives_up);
+    g_counts = selftest_shared (sizeof *g_counts);
+    if (use_fork)
+      hegel_state_machine_run_n (sm, 50);
+    else
+      hegel_state_machine_run_nofork_n (sm, 50);
+    hegel_state_machine_free (sm);
+    c = g_counts;
+    check (c->discards > 0 && c->setups > 50, m, "discarded machine cases: there were some");
+    check (c->machine_torn == c->bodies && c->bodies == c->setups, m,
+           "discarded machine cases: the machine's teardown ran for every case");
+    check (c->teardowns == c->setups && c->after_machine == c->teardowns
+           && c->machine_after == 0 && c->wrong_process == 0, m,
+           "discarded machine cases: then the case teardown, once per case");
+    check (c->leftover == 0, m, "discarded machine cases: no handle left for the next case");
   }
 
   hegel_set_case_teardown (NULL);

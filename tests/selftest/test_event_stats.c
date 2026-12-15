@@ -62,7 +62,7 @@ hegel_testcase *            tc)
   hegel_event (tc, "always");                /* repeats in one case count once */
   hegel_event_value (tc, "const", 2.5);
   hegel_event_value (tc, "const", 2.5);
-  hegel_event_value (tc, "unicode λ ü", -3.0);
+  hegel_event_value (tc, "unicode \xCE\xBB ü", -3.0);
   hegel_event (tc, "");
   hegel_event (tc, g_long_label);
   if (x > 0)
@@ -208,7 +208,7 @@ const char *                what)
             "  * const: count %lu, min 2.5, median 2.5, mean 2.50, p90 2.5, max 2.5\n", 2 * n);
   expect (what, line, 1);
   snprintf (line, sizeof line,
-            "  * unicode λ ü: count %lu, min -3, median -3, mean -3.00, p90 -3, max -3\n", n);
+            "  * unicode \xCE\xBB ü: count %lu, min -3, median -3, mean -3.00, p90 -3, max -3\n", n);
   expect (what, line, 1);
   printf ("%s: report over %lu test cases checked\n", what, n);
 }
