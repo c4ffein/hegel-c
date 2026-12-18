@@ -16,7 +16,8 @@
 **   HEGEL_ISOLATED blocks).
 **
 ** Failure output is kept by the engine: only test cases whose output it
-** wants (hegel_test_case_wants_output: the ones it stamps for capture)
+** wants (hegel_test_case_wants_output: the ones it stamps for capture,
+** and since libhegel 0.53.6 every case it records for observability)
 ** send their notes and draw traces, each line as an engine note
 ** (hegel__srv_add_line); the engine keeps the lines and the failure
 ** message of the last such execution of each origin (the final replay of

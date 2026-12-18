@@ -89,20 +89,21 @@ Each waits for a decision, not for work.
 
 - **First tag (v0.1.0), which c4ffein/bugs waits for**: every hegel-c pin is
   a witness there with `ref = "pending"`; with a tag, its PLAN Phase 5 can
-  run them on each new upstream release. The engine pin is libhegel 0.53.5,
-  committed (3c2256a), with every Scotch and Linux pin re-run on it (runs
-  `2026-12-08-*-pins-libhegel-0-53-5`). Left: tag, say so in the README,
+  run them on each new upstream release. The engine pin is libhegel 0.53.7
+  (bumped 2026-12-17), with every Scotch and Linux pin re-run on it (runs
+  `2026-12-17-*-pins-libhegel-0-53-7`). Left: tag, say so in the README,
   and point the witnesses at the tag in c4ffein/bugs.
 - **Follow-ups of the 2026-11-12 series** (bool + `hegel_draw_url_alloc`,
   per-case timeout, graph bench row) **and of the libhegel 0.51.1 bump**:
   - Commit `5b87b45` is the per-case timeout but carries the message of
     `6c6dd6c` ("hegel_draw_url_alloc: ..."). It is pushed: rewording it
     rewrites main. Decide, or leave it and let this line be the record.
-- **libhegel coverage.** hegel-c binds 195 of libhegel 0.53.5's 233
-  functions; `tools/libhegel-coverage.toml` lists the 38 others, 37 as
+- **libhegel coverage.** hegel-c binds 195 of libhegel 0.53.7's 243
+  functions; `tools/libhegel-coverage.toml` lists the 48 others, 37 as
   deliberate (the verbosity and database getters, our own context / label
   / replay, grammar placeholder markers, the stderr callback, the pretty
-  printer) and 1 as a gap (`hegel_test_case_clone`). `make check-libhegel-coverage` fails on a
+  printer) and 11 as gaps (`hegel_test_case_clone` and the 10
+  observability functions of 0.53.6). `make check-libhegel-coverage` fails on a
   function in neither list, so a bump can't add an unclassified one
   (`LIBHEGEL_VERSION=<new>` runs it against the new header before bumping).
   The gaps:
@@ -121,6 +122,27 @@ Each waits for a decision, not for work.
       them), every rule is in one group, concurrency is fixed at 1 (the
       last two go with multi-threaded generation).
     - collections: `hegel_collection_reject` passes no reason.
+  - *Observability* (libhegel 0.53.6, classified 2026-12-17; 10
+    functions). The files work unbound: `HEGEL_OBSERVABILITY=1`,
+    hegel.toml or `settings = "observability=<dir>"` write a JSON line per
+    test case and the run statistics, in fork, fork-clean and nofork
+    mode, with our `Draw N:` lines and notes as the case's
+    representation (checked by hand on 0.53.7; no selftest yet). Not
+    reachable from `hegel_c.h`:
+    - a typed `hegel_run_options` field for the directory and the
+      observed phases, with their `hegel_resolve_options` read-back (the
+      four settings functions);
+    - records in memory: the per-run callback and the cross-run
+      listeners. In fork mode they would run in the runner, never in the
+      body, like zone-source callbacks;
+    - what a frontend adds to a record: `arguments` (a JSON object of
+      the drawn values, empty today: hegel-c has no names for draws) and
+      `generate:<name>` / `execute:test` timings (without them the
+      engine fills `execute:test` with its own measure of the case),
+      behind `hegel_test_case_wants_observation`.
+    An observed case asks for its output, so with observability on every
+    recorded case sends its draw lines and notes to the engine, not only
+    the replays of a failure.
   - *Multi-threaded generation* (`hegel_test_case_clone`). **Not merged
     (decided 2026-12-14, after an adversarial round).** A proof of concept
     exists, uncommitted, in the worktree

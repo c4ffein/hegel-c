@@ -31,6 +31,9 @@
 # zoned-datetime formatter and hegel_context_set_error (a zone-source
 # callback's error message) bound (43 functions): 182 bound, 23
 # deliberate, 28 gap (the pretty printer and multi-threaded generation).
+# 2026-12-17, libhegel 0.53.7 (243 declared): 10 new functions, the
+# observability records of 0.53.6, classified below as a gap: 195 bound,
+# 37 deliberate, 11 gap (multi-threaded generation and observability).
 
 [[group]]
 name = "settings getters"
@@ -82,3 +85,13 @@ name = "stderr output callback"
 status = "deliberate"
 why = "the runner passes its own output callback (engine_output, which writes each line to stderr), so it needs neither the engine's nor the WebAssembly accessor for it"
 functions = ["hegel_output_stderr", "hegel_output_stderr_callback"]
+
+[[group]]
+name = "observability"
+status = "gap"
+why = "a JSON record per test case and the run statistics (libhegel 0.53.6). The files need no binding: HEGEL_OBSERVABILITY and hegel.toml's observability are read by hegel_settings_new, and the settings string takes the key. Not reachable from hegel_c.h: a typed hegel_run_options field and its hegel_resolve_options read-back (the four settings functions), records in memory (the run and listener callbacks; in fork mode they would run in the runner, never in the body), and what a frontend adds to a record, the case's arguments and its generate / execute timings (wants_observation, set_observation_data, set_observation_metadata) (TODO.md)"
+functions = ["hegel_settings_set_observability", "hegel_settings_get_observability",
+  "hegel_settings_set_observability_phases", "hegel_settings_get_observability_phases",
+  "hegel_run_set_observability_callback", "hegel_add_observability_callback",
+  "hegel_remove_observability_callback", "hegel_test_case_wants_observation",
+  "hegel_test_case_set_observation_data", "hegel_test_case_set_observation_metadata"]

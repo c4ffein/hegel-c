@@ -256,8 +256,12 @@ typedef struct {
 **                          end of the run, on stderr: per hegel_event
 **                          label, the fraction of generated cases it
 **                          occurred in; per hegel_event_value label, a
-**                          distribution summary.  Turns the engine's
-**                          notices on for the run (see below).
+**                          distribution summary; then (libhegel >=
+**                          0.53.6) per phase its duration, typical case
+**                          runtimes, the passing / failing / invalid
+**                          counts and the shrinks tried, and why the
+**                          run stopped.  Turns the engine's notices on
+**                          for the run (see below).
 **   print_blob             default ON: each failure report ends with its
 **                          `reproduce: HEGEL_C_REPRODUCE=...` line; OFF
 **                          leaves it out (replay still works from the
@@ -278,8 +282,24 @@ typedef struct {
 ** derandomize, database, verbosity, phases, suppress_health_check,
 ** report_multiple_failures, stop_on_first_failure, show_statistics,
 ** print_blob, backend, nondeterminism_strictness, unbounded_choices,
-** database_key.  A bad key or value fails the run (returns 1) with the
-** engine's message.
+** database_key, observability, observability_phases.  A bad key or value
+** fails the run (returns 1) with the engine's message.
+**
+** Observability (libhegel >= 0.53.6) has no typed field yet: it goes
+** through the settings string, hegel.toml or the environment.
+** "observability=default" (HEGEL_OBSERVABILITY=1) makes the engine write
+** one JSON line per test case to ./.hegel/observed/
+** <UTC date>_testcases.jsonl and the run's statistics to
+** <UTC date>_info.jsonl; any value but default / true / 1 / disabled /
+** false / 0 is the directory to write to.  A record carries the status,
+** the timing, the phase, the case's "Draw N:" lines and notes, its
+** events and target scores, and for a failure the origin, the message
+** and the reproduce blob; the property is named
+** "<binary>::<test_function>".  The generate and target phases are
+** recorded, plus each final failure; "observability_phases=shrink,..."
+** (HEGEL_OBSERVABILITY_PHASES) picks others.  The runner's process
+** writes the files, in fork, fork-clean and nofork mode.
+** hegel_resolve_options does not report these two settings.
 **
 ** `profile` starts the run from a named profile instead of the default
 ** one: `base`, `development`, `ci`, `workload`, a [profile] section of
@@ -2115,6 +2135,13 @@ void hegel_target (hegel_testcase * tc, double value, const char * label);
 **   Statistics (over 100 test cases):
 **     * empty input: 12.0% of test cases
 **     * input length: count 100, min 0, median 4, mean 4.31, p90 8, max 10
+**     - during generate phase (0.0425 seconds):
+**       - Typical runtimes: < 1ms
+**       - 100 passing, 0 failing, and 0 invalid test cases
+**
+**     - Stopped because settings.test_cases=100
+**
+** (the lines from "during generate phase" on: libhegel >= 0.53.6)
 **
 ** Label: non-NULL UTF-8.  Value: finite (NaN / infinity is a health
 ** failure).  Both are engine calls: fine in fork and nofork bodies and in
