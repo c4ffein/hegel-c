@@ -12,6 +12,11 @@
 ** Layer 3:
 **   - the defaults: 100 cases, no seed, the 10 s deadline, every
 **     tri-state decided (never 0);
+**   - the defaults follow the environment: the development profile
+**     with no CI variable set, the ci profile (too_slow suppressed,
+**     derandomized) with CI or GITHUB_ACTIONS=true; main() sets and
+**     unsets those itself, so the test checks the same on a CI runner
+**     and off one;
 **   - precedence, as the runs apply it: HEGEL_TEST_CASES, over it the
 **     settings string, over both the typed field; a registered profile
 **     and its timeout; HEGEL_C_TIMEOUT_MS over the profile's;
@@ -123,6 +128,26 @@ static int observe (const hegel_run_options * o, int use_fork)
   return quietly (use_fork ? do_run_fork : do_run_nofork, o, (void *) test_observe, NULL, 0);
 }
 
+/* What makes the engine pick a default profile by itself (libhegel
+** 0.53.8): ANTITHESIS_OUTPUT_DIR means workload, any of the others ci,
+** none development. */
+static const char * const env_profile_vars[] = {
+  "ANTITHESIS_OUTPUT_DIR", "CI", "TF_BUILD", "BUILDKITE", "CIRCLECI", "CIRRUS_CI",
+  "CODEBUILD_BUILD_ID", "GITHUB_ACTIONS", "GITLAB_CI", "HEROKU_TEST_RUN_ID",
+  "TEAMCITY_VERSION", "bamboo.buildKey"
+};
+
+/* The two fields the development and ci profiles differ in. */
+static int is_development (const hegel_run_options * r)
+{
+  return r->suppress_health == 0 && r->derandomize == HEGEL_OFF;
+}
+
+static int is_ci (const hegel_run_options * r)
+{
+  return r->suppress_health == HEGEL_SUPPRESS_TOO_SLOW && r->derandomize == HEGEL_ON;
+}
+
 static uint64_t cases_of (const hegel_run_options * o)
 {
   hegel_run_options r;
@@ -141,15 +166,17 @@ int main (void)
   unsetenv ("HEGEL_DEFAULT_PROFILE");
   unsetenv ("HEGEL_C_TIMEOUT_MS");
   unsetenv ("HEGEL_REPORT_MULTIPLE_FAILURES");
+  for (size_t i = 0; i < sizeof env_profile_vars / sizeof *env_profile_vars; i++)
+    unsetenv (env_profile_vars[i]);
 
-  /* the defaults */
+  /* the defaults, off CI: the development profile */
   memset (&r, 0x55, sizeof r);
   check (hegel_resolve_options (NULL, &r) == 0, "defaults: resolved");
   check (r.test_cases == 100 && !r.has_seed && r.seed == 0, "defaults: 100 cases, no seed");
   check (r.timeout_ms == HEGEL_DEFAULT_TIMEOUT_MS, "defaults: the 10 s deadline");
   check (r.skip_phases == 0 && r.suppress_health == 0 && r.report_multiple == 0,
          "defaults: every phase, every health check, one failure per run");
-  check ((r.derandomize == HEGEL_ON || r.derandomize == HEGEL_OFF)
+  check (r.derandomize == HEGEL_OFF
          && r.stop_on_first_failure == HEGEL_ON && r.print_blob == HEGEL_ON
          && r.show_statistics == HEGEL_OFF && r.unbounded_choices == HEGEL_OFF,
          "defaults: every tri-state decided");
@@ -157,6 +184,24 @@ int main (void)
          && r.nondeterminism <= HEGEL_NONDETERMINISM_ERROR, "defaults: a backend, a strictness");
   check (r.profile == NULL && r.settings == NULL && r.test_file == NULL
          && r.test_function == NULL, "defaults: no strings invented");
+
+  /* the defaults follow the environment; each profile by name is the same */
+  setenv ("CI", "true", 1);
+  check (hegel_resolve_options (NULL, &r) == 0 && is_ci (&r) && r.test_cases == 100
+         && r.skip_phases == 0, "CI set: the defaults are the ci profile's");
+  check (hegel_resolve_options (&(hegel_run_options){ .profile = "development" }, &r) == 0
+         && is_development (&r), "CI set: the development profile by name is still itself");
+  unsetenv ("CI");
+  setenv ("GITHUB_ACTIONS", "true", 1);
+  check (hegel_resolve_options (NULL, &r) == 0 && is_ci (&r), "GITHUB_ACTIONS=true: ci too");
+  setenv ("GITHUB_ACTIONS", "false", 1);
+  check (hegel_resolve_options (NULL, &r) == 0 && is_development (&r),
+         "GITHUB_ACTIONS=false: development");
+  unsetenv ("GITHUB_ACTIONS");
+  check (hegel_resolve_options (&(hegel_run_options){ .profile = "ci" }, &r) == 0 && is_ci (&r),
+         "off CI: the ci profile by name");
+  check (hegel_resolve_options (NULL, &r) == 0 && is_development (&r),
+         "off CI again: development again");
 
   /* precedence */
   setenv ("HEGEL_TEST_CASES", "15", 1);
