@@ -27,15 +27,12 @@
 ** Same result on 10 seeds (libhegel 0.53.5; the ladder and the offsets
 ** are those of its bundled database, tzdb 2026e).
 **
-** What does not shrink this far: the date goes toward 2000-01-01 and the
-** time of day toward 00:00 separately, so a failure that needs a late
-** time on the nearest day ends on the day after, at midnight (instants
-** past INT32_MAX with no bounds: 2038-01-20T00:00 in UTC, not
-** 2038-01-19T03:14:08, on 10 seeds of 10); and failures scattered over
-** the timeline (a skipped wall time, the later instant of a repeated
-** one, whatever the zone) end on a different transition from seed to
-** seed (2 and 3 different ones on 8 seeds), as dates on a 29th of
-** February do (test_temporal_shrink.c).
+** Not asserted here: a failure that needs a late time on the nearest day
+** (bugs:0ef262ac-2c12-4d30-b2fe-f9fd622b4a6a,
+** libhegel-datetime-shrinks-to-next-midnight), and failures scattered
+** over the timeline, such as a skipped wall time
+** (bugs:209fb6e7-aeb3-4a5b-8e24-69033a120bbe,
+** libhegel-zoned-gap-shrinks-to-gap-end).
 **
 ** Three layers:
 **   1. Functions under test — four small zone computations, each with a

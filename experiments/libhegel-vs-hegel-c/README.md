@@ -91,7 +91,7 @@ only, means over the seeds):
   0.53.2, for 56 s and 45 s in total. So 0.53.2 made the tree pair faster
   in every mode; only the per-case figure rose.
 - On one seed of the tree pair lite no longer runs as many executions as
-  the others: a libhegel bug, see "Exploration is identical" below.
+  the others, see "Exploration is identical" below.
 
 The notes below describe the first run.
 
@@ -202,23 +202,13 @@ blob replay for display; hegel-c prints from the engine's own stamped
 final replay), and hegel-c fork and nofork ran the same count. Lite ran
 exactly as many as hegel-c on every seed of every pair but one: on seed 11
 of the tree pair it ran 919 against 1640, and reached the same
-counterexample. The cause is the value of its span label, through a
-libhegel bug. `hegel.h` says labels "have no meaning beyond identity", but
-the generation phase's span mutation (`try_span_mutation` in
-`native/test_runner.rs`) groups spans in a hash map keyed by label and
-picks a group by random index into the map's iteration order, which
-depends on the labels' hash values. A different label therefore mutates
-different spans, and the run generates different test cases: on seed 11
-the first failure is case 16 with label 1 and case 22 with label 7 or
-with hegel-c's hashed label, and shrinking starts from a different tree.
-It needs a generation phase long enough for mutation to matter, which
-among these 20 seeds only seed 11 has (the others fail within 5 cases).
-The code is the same in 0.50.0; there the counts happened to match.
-Checked with a 0.53.2 build that orders the groups by first appearance
-instead: six label values (1, 2, 7, 12345 and two 64-bit constants) then
-give the same count on all 20 seeds (1045 on seed 11), against two
-different counts on the released engine. (libhegel 0.53.4 released that
-ordering. On 0.53.5, 2026-12-08, lite, hegel-c fork and hegel-c nofork run
+counterexample. The cause is the value of its span label
+(`bugs:259bd571-1d96-4dec-a913-830fbecbb993`, hegeldev/hegel#127, fixed in
+libhegel 0.53.4): on seed 11 the first failure is case 16 with label 1 and
+case 22 with label 7 or with hegel-c's hashed label, and shrinking starts
+from a different tree. It needs a generation phase long enough for span
+mutation to matter, which among these 20 seeds only seed 11 has (the
+others fail within 5 cases). (On 0.53.5, 2026-12-08, lite, hegel-c fork and hegel-c nofork run
 the same count on each of the 20 seeds of the tree pair, 1045 on seed 11;
 the other numbers in this file were not re-measured.) The
 reproduce blobs are byte-identical between the two sides (pair 3:

@@ -25,9 +25,8 @@
 **              MINUTE past noon, where the bug shows from 12:00:01 on
 ** Same result on 10 seeds (libhegel 0.53.5).  Each failing set is one
 ** stretch of values, so the nearest failing value is where bisecting on
-** the distance ends.  A scattered set does not shrink that far: dates
-** failing only on a 29th of February end on a different leap day from
-** seed to seed, with or without options.
+** the distance ends.  A scattered failing set is not asserted here
+** (bugs:4d333cc6-2794-4f28-a133-ce71d80e7c97, libhegel-leap-day-not-nearest).
 **
 ** Three layers:
 **   1. Functions under test — six small conversions, each with a classic

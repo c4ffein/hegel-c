@@ -33,8 +33,8 @@ doesn't do. Lines are non-blank, non-comment. Measured on libhegel 0.53.2,
 **Same results:** all three versions shrink to the same counterexample on
 every pair. Careful runs one execution more than hegel-c on every seed (its blob
 replay). Lite runs exactly as many as hegel-c on every seed but one (tree,
-seed 11: its span label is a different constant, and a libhegel bug lets a
-label's value change which spans the generation phase mutates). Careful's and hegel-c's blobs are
+seed 11: its span label is a different constant; `bugs:259bd571-1d96-4dec-a913-830fbecbb993`,
+hegeldev/hegel#127, fixed in libhegel 0.53.4). Careful's and hegel-c's blobs are
 byte-identical.
 
 **Lines:** hegel-c is 1.8x (graph) to 3.6x (crash) fewer lines than lite, and

@@ -16,12 +16,10 @@
 **          hegel_draw_grammar and assert paren_depth(s) >= 0.  The
 **          shortest failing string is "((()))": the shrinker must cut
 **          the derivation down to it (siblings dropped, nesting exactly
-**          3).  Strings are capped at MAX_SIZE characters: the engine
-**          stops after 500 improving steps (its MAX_SHRINKS) and drops
-**          siblings one or two at a time, so from an uncapped first
-**          failure of ~3000 characters it stopped ~1300 short of the
-**          minimum (libhegel 0.53.5: HEGEL_SEED=31, and 2 of 24
-**          unseeded runs).
+**          3).  Strings are capped at MAX_SIZE characters, so that the
+**          shrinker reaches the minimum on every seed
+**          (bugs:4eca9bea-b93b-4476-8c36-7c1918df7fa7,
+**          libhegel-grammar-shrink-cap).
 ** Layer 3: runs it once in fork mode (must fail), then nofork (so the
 **          last failing string is visible to main), prints
 **          "shrunk: <string>" for the Makefile's TESTS_SHRINK check,

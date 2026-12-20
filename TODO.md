@@ -31,15 +31,12 @@ Each waits for a decision, not for work.
    keyspace fix with its run; temporal values and fault pause; time zones;
    runner items (profile timeout, clean-fork suite, database test, case
    teardown); float options and rule weights; Linux harness rebuild;
-   `docs/upstream/` drafts; TODO. Straight to main or a branch, and v0.1.0
+   TODO. Straight to main or a branch, and v0.1.0
    right after? The two quick-win diffs are kept apart in
    `.claude/worktrees/qw-a` and `qw-b` (gitignored) until then.
-4. **The four engine reports in `docs/upstream/`**: post them (issue, then
-   pull request) and give each its entry in c4ffein/bugs. Listed under
-   "Engine reports waiting to be sent" below.
-5. **Two old questions**: is the review-readiness packet (below) still
+4. **Two old questions**: is the review-readiness packet (below) still
    wanted, and should the line about commit `5b87b45` go?
-6. **A real kernel as the code under test** (`experiments/uml/`, a spike
+5. **A real kernel as the code under test** (`experiments/uml/`, a spike
    of 2026-12-14, two targets). A User-Mode Linux kernel is booted per
    case on a generated filesystem image. Both targets reach the
    criterion on three seeds: red without the upstream fix with its
@@ -161,7 +158,8 @@ Each waits for a decision, not for work.
     and found why it stays out:
     - the engine does not keep clones deterministic for every draw:
       temporal and zoned draws depend on which clone drew first
-      (`docs/upstream/clone-draw-order/`, reproduced on raw libhegel), and
+      (`bugs:7a70ac70-d41d-4bc2-8e75-a3c5992e3f61`, libhegel-clone-draw-order),
+      and
       pools made by two workers get ids from one counter, so a failing
       case carries a `nondeterministic failure` caveat (5 of 10 runs
       nofork, 10 of 10 fork; not reduced to raw libhegel yet);
@@ -197,37 +195,26 @@ Each waits for a decision, not for work.
   fixed in libhegel 0.53.4, which hegel-c pins since the 0.53.5 bump). Left:
   re-run the whole of `experiments/libhegel-vs-hegel-c` on 0.53.5 (its
   numbers and its `include/hegel.h` are still 0.53.2's), drop the label
-  caveat from its README ("Exploration is identical"), and record the
-  upstream state in c4ffein/bugs.
-- **Engine reports waiting to be sent (2026-12-10).** Drafts in
-  `docs/upstream/`, each with a reproducer against raw libhegel 0.53.5,
-  none posted, none with an entry in c4ffein/bugs yet:
-  - `grammar-shrink-cap/`: a grammar string reported far from minimal at
-    the 500-improvement cap (issue, patch, and a request for a per-failure
-    "shrink stopped at a budget" signal). Until a release has the fix,
-    `tests/selftest/test_grammar_shrinks.c` caps `max_size` at 200.
-  - `format-nanosecond/`: a nanosecond above 999999999 ending in zero
-    prints as a valid one (issue, patch).
-  - `float-exclusive-infinity/`: `exclude_min` on `+inf` returns `+inf`
-    (issue, patch). `hegel__serve_op` refuses the two cases itself; drop
-    that once the engine does.
-  - `clone-draw-order/` (2026-12-14): two clones of one test case draw
-    different dates, times and offsets depending on which clone drew
-    first, against what `hegel.h` says of `hegel_test_case_clone` (issue
-    with the cause, `datetime_parameters` in `core/state.rs`; no patch).
-    hegel-c does not bind clones, so nothing here depends on it.
-  - `temporal-shrink/`: three shrink-quality reports, a leap day (issue
-    only), a skipped wall time and a date/time pair (issue and patch each).
-    `tests/selftest/test_temporal_shrink.c` and `test_timezone_shrink.c`
-    assert what the engine does today; tighten them when fixes land.
+  caveat from its README ("Exploration is identical").
+- **Workarounds for engine bugs, to drop when a release has the fix.**
+  The bugs are in c4ffein/bugs; here only what hegel-c does about them:
+  - `tests/selftest/test_grammar_shrinks.c` caps `max_size` at 200
+    (`bugs:4eca9bea-b93b-4476-8c36-7c1918df7fa7`, libhegel-grammar-shrink-cap).
+  - `hegel__serve_op` refuses `exclude_min` on `+inf` and `exclude_max` on
+    `-inf` itself (`bugs:5180145e-1839-484e-b1fe-8a00805bd87e`,
+    libhegel-float-exclusive-infinity).
+  - `tests/selftest/test_temporal_shrink.c` and `test_timezone_shrink.c`
+    assert what the engine does today and leave three cases out
+    (`bugs:4d333cc6-2794-4f28-a133-ce71d80e7c97`, `bugs:209fb6e7-aeb3-4a5b-8e24-69033a120bbe`,
+    `bugs:0ef262ac-2c12-4d30-b2fe-f9fd622b4a6a`); tighten them then.
 - **Scotch props: port the `goto cleanup` chains to `hegel_alloc`** where
   the memory isn't handed to Scotch.
 - **An average-size knob for collections:** the engine aims for ~5
   elements whatever the max (`length_p_continue` in libhegel's
   `native/core/state.rs` derives the average from min/max only), and
-  `hegel_new_collection` takes no average. Issue drafted in
-  `docs/upstream/collection-average-size.md` (not posted); until then a
-  drawn length is the way to get large lists.
+  `hegel_new_collection` takes no average. The request for upstream is
+  drafted in c4ffein/bugs; until then a drawn length is the way to get
+  large lists.
 - **Remote-board transport.** The wire protocol in `core/hegel_internal.h`
   is transport-shaped on purpose: run it over serial/TCP with a board in
   the child's role and a watchdog reset in fork's.

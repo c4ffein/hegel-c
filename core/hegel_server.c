@@ -1738,9 +1738,8 @@ int hegel__serve_op (hegel_case_srv * c, uint8_t op, const uint8_t * payload, ui
       uint8_t nan = RD (&r, uint8_t);
       int8_t inf = RD (&r, int8_t);
       uint8_t exmin = RD (&r, uint8_t), exmax = RD (&r, uint8_t);
-      /* The engine steps an exclusive bound to the next value, and there
-      ** is none past +inf (or before -inf): it would draw the infinity
-      ** that was excluded.  hegel-rust's floats () refuses these too. */
+      /* Refused here, as hegel-rust's floats () does:
+      ** bugs:5180145e-1839-484e-b1fe-8a00805bd87e (libhegel-float-exclusive-infinity). */
       if ((exmin && min == INFINITY) || (exmax && max == -INFINITY)) {
         st = usage_error (resp, exmin && min == INFINITY
                           ? "hegel-c: float draw with exclude_min on min = +inf leaves no value"

@@ -12,7 +12,7 @@ A `+` / `-` expression tree from the recursion protocol (leaves 0..9, depth 50, 
 | [raw_tree.c](raw_tree.c) | 138 | 76 | nodes in an arena freed on every path, the retry loop, the usual checks and report |
 | [hc_tree.c](hc_tree.c) | 35 | 5 | a 13-line node function and `hegel_draw_recursive`: the helper runs the protocol |
 
-Measured over 20 seeds (see [README.md](README.md)): all three shrink to `(0 - 1)` on every seed. Careful runs exactly one execution more than hegel-c on each of the 20 seeds (1294 for hegel-c, median), and their blobs are byte-identical: the same choices, whoever runs the protocol. Lite runs exactly as many as hegel-c on 19 seeds; on seed 11 it runs 919 against 1640, because its span label is the constant 1 and a libhegel bug lets a label's value change which spans the generation phase mutates (with 7 it runs 1640; see [README.md](README.md), "Exploration is identical"). 102 ms lite, 125 ms careful, 137 ms hegel-c nofork, 6819 ms in fork mode.
+Measured over 20 seeds (see [README.md](README.md)): all three shrink to `(0 - 1)` on every seed. Careful runs exactly one execution more than hegel-c on each of the 20 seeds (1294 for hegel-c, median), and their blobs are byte-identical: the same choices, whoever runs the protocol. Lite runs exactly as many as hegel-c on 19 seeds; on seed 11 it runs 919 against 1640, because its span label is the constant 1 (`bugs:259bd571-1d96-4dec-a913-830fbecbb993`, fixed in libhegel 0.53.4; with 7 it runs 1640; see [README.md](README.md), "Exploration is identical"). 102 ms lite, 125 ms careful, 137 ms hegel-c nofork, 6819 ms in fork mode.
 
 ## The part lite can't shorten: the retry loop
 

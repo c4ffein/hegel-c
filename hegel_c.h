@@ -553,8 +553,7 @@ int hegel_draw_regex (hegel_testcase * tc, const char * pattern,
 ** (min_val == max_val, the two zeros, two neighbouring floats with both
 ** excluded); HEGEL_OFF with min_val = INFINITY or max_val = -INFINITY; a
 ** NaN bound; min_val > max_val.  And with ours: exclude_min on min_val =
-** INFINITY, exclude_max on max_val = -INFINITY (as hegel-rust's floats ();
-** the engine alone would draw the excluded infinity).
+** INFINITY, exclude_max on max_val = -INFINITY (as hegel-rust's floats ()).
 **
 ** Shrinking is the plain draws' within what the options leave: toward the
 ** simplest value allowed (1 in (0, 100]), a finite value before an
