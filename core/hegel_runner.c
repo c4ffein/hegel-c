@@ -947,6 +947,14 @@ int hegel_set_unicode_version (const char * version)
   return rc;
 }
 
+void hegel_antithesis_setup_complete (void)
+{
+  main_level_only ("hegel_antithesis_setup_complete");
+  if (g_clean.active) return;               /* the runner's main() said it; this is its replay */
+  const hg_engine * e = hg_engine_get ();
+  if (e) e->antithesis_setup_complete (e->ctx);
+}
+
 int hegel_register_profile (const char * name, const hegel_run_options * opts)
 {
   static const hegel_run_options defaults;

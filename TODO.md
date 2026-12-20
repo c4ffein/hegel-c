@@ -89,16 +89,16 @@ Each waits for a decision, not for work.
 
 - **First tag (v0.1.0), which c4ffein/bugs waits for**: every hegel-c pin is
   a witness there with `ref = "pending"`; with a tag, its PLAN Phase 5 can
-  run them on each new upstream release. The engine pin is libhegel 0.53.7
-  (bumped 2026-12-17), with every Scotch and Linux pin re-run on it (runs
-  `2026-12-17-*-pins-libhegel-0-53-7`). Left: tag, say so in the README,
+  run them on each new upstream release. The engine pin is libhegel 0.53.8
+  (bumped 2026-12-20), with every Scotch and Linux pin re-run on it (runs
+  `2026-12-20-*-pins-libhegel-0-53-8`). Left: tag, say so in the README,
   and point the witnesses at the tag in c4ffein/bugs.
 - **Follow-ups of the 2026-11-12 series** (bool + `hegel_draw_url_alloc`,
   per-case timeout, graph bench row) **and of the libhegel 0.51.1 bump**:
   - Commit `5b87b45` is the per-case timeout but carries the message of
     `6c6dd6c` ("hegel_draw_url_alloc: ..."). It is pushed: rewording it
     rewrites main. Decide, or leave it and let this line be the record.
-- **libhegel coverage.** hegel-c binds 195 of libhegel 0.53.7's 243
+- **libhegel coverage.** hegel-c binds 196 of libhegel 0.53.8's 244
   functions; `tools/libhegel-coverage.toml` lists the 48 others, 37 as
   deliberate (the verbosity and database getters, our own context / label
   / replay, grammar placeholder markers, the stderr callback, the pretty

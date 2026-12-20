@@ -74,14 +74,14 @@ LIBHEGEL_BUILT     = $(LIBHEGEL_CRATE_DIR)/target/release/libhegel_c.so
 # make check-libhegel-coverage LIBHEGEL_VERSION=<new> (new functions to
 # classify or bind), check out the new tag in deps/hegel, update the version and the two
 # checksums below (the release's .sha256 assets), rerun the suites.
-LIBHEGEL_VERSION   = 0.53.7
+LIBHEGEL_VERSION   = 0.53.8
 LIBHEGEL_RELEASE   = https://github.com/hegeldev/hegel/releases/download/libhegel/$(LIBHEGEL_VERSION)
 # Where releases are tagged (libhegel/<version>): check-libhegel and
 # check-libhegel-upstream read its tags.  Override it to exercise the
 # "could not check" path, e.g. LIBHEGEL_UPSTREAM=https://invalid.example/x.git
 LIBHEGEL_UPSTREAM  = https://github.com/hegeldev/hegel.git
-LIBHEGEL_SHA256_linux-amd64 = 765bdc34e5155bf09ccd73dd66c984c126d5a46a336a76e9d5f0f0deedb4d770
-LIBHEGEL_SHA256_linux-arm64 = e1a82d5a8eefe73f423851f74c69368e5f146b18eac8f2d44abb9189c80d04a1
+LIBHEGEL_SHA256_linux-amd64 = 148139caa60916fc1106f206e385f06b6823b039167d5db3aef144ab8f7164c5
+LIBHEGEL_SHA256_linux-arm64 = c5999b8379b8b844cbecb88d0e3e840912d36192c39091478667c56e05f66936
 LIBHEGEL_PLATFORM  = $(shell uname -s | tr A-Z a-z)-$(shell uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 # Set PREBUILT=1 to download the release artifact (checksum-verified)
 # instead of building with cargo.

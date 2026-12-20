@@ -49,7 +49,7 @@ static void * need (void * handle, const char * name, int * ok)
   void * p = dlsym (handle, name);
   if (!p) {
     fprintf (stderr, "hegel-c: libhegel is missing symbol %s (%s) — is it older than "
-             "libhegel 0.53.0, the oldest this hegel-c runs on?\n", name, dlerror ());
+             "libhegel 0.53.8, the oldest this hegel-c runs on?\n", name, dlerror ());
     *ok = 0;
   }
   return p;
@@ -177,6 +177,7 @@ const hg_engine * hg_engine_get (void)
   BIND (format_span,                "hegel_format_span");
   BIND (pause_faults,               "hegel_pause_faults");
   BIND (unpause_faults,             "hegel_unpause_faults");
+  BIND (antithesis_setup_complete,  "hegel_antithesis_setup_complete");
   BIND (tzdb_version,               "hegel_tzdb_version");
   BIND (timezone_resolve,           "hegel_timezone_resolve");
   BIND (timezone_resolve_in,        "hegel_timezone_resolve_in");

@@ -78,6 +78,7 @@ TESTS_PASS = test_pass_simple \
              test_temporal_draws \
              test_temporal_format \
              test_fault_pause \
+             test_antithesis_setup \
              test_timezone_draws \
              test_timezone_format \
              test_zone_source \

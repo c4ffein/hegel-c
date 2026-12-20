@@ -366,6 +366,10 @@ typedef struct {
   ** ANTITHESIS_FAULT_CONTROL names a program, which they run. */
   int (*pause_faults)       (hg_context *, hg_tc *);
   int (*unpause_faults)     (hg_context *, hg_tc *);
+  /* Antithesis setup complete (libhegel >= 0.53.8): reports the event,
+  ** then waits for the first rollout where the tenant has them; nothing
+  ** outside Antithesis.  Always HG_OK. */
+  int (*antithesis_setup_complete) (hg_context *);
   /* Time zones (libhegel >= 0.53): zone names and zoned datetimes as
   ** draws, each from a spec (builder objects, like date options); queries
   ** against a zone's data (the plain forms ask the process's default

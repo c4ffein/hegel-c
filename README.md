@@ -84,7 +84,7 @@ Until 2026-10 hegel-c also had a declarative schema layer (`hegel_gen.h`: descri
 
 | Suite | Tests | Command |
 |-------|-------|---------|
-| selftest | 83 (46 PASS, 9 FAIL, 4 CRASH, 13 HEALTH, 11 SHRINK) | `make selftest-test` |
+| selftest | 84 (47 PASS, 9 FAIL, 4 CRASH, 13 HEALTH, 11 SHRINK) | `make selftest-test` |
 | from-hegel-rust | 13 (7 PASS, 6 SHRINK) | `make from-hegel-rust-test` |
 | MPI | 3 (1 mpiexec, 2 spawn) | `make mpi-test` |
 | Scotch IRL | 3 (1 sequential, 1 reducer demo, 1 PT-Scotch MPI) + a 29-test property suite | `make scotch-test` |

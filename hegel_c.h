@@ -963,6 +963,30 @@ int hegel_format_span      (hegel_testcase * tc, const hegel_span * value, char 
 void hegel_pause_faults   (hegel_testcase * tc);
 void hegel_unpause_faults (hegel_testcase * tc);
 
+/* ---- Setup complete (Antithesis) ----
+**
+** Inside Antithesis, say that setup is over: what the process did before
+** the call (start the system under test, load its data) runs once and is
+** shared by every timeline, what it does after (the runs) happens afresh
+** in each.  On tenants with rollouts (Antithesis 69 and later) the call
+** then waits for the first one, the start of the fuzzing campaign.
+**
+**   int main (void) {
+**     server_start ();
+**     hegel_antithesis_setup_complete ();
+**     hegel_run_test (test_server);
+**   }
+**
+** Outside Antithesis (ANTITHESIS_OUTPUT_DIR unset) it does nothing.  The
+** engine sends the event as the Antithesis SDKs do (libvoidstar, or a
+** line appended to $ANTITHESIS_OUTPUT_DIR/sdk.jsonl); if that fails it
+** says so on stderr and returns without waiting.  libhegel >= 0.53.8.
+**
+** A main ()-level call, made by the process that owns the engine: inside
+** a test case it is a health failure, and the fork-clean child, which
+** replays main (), skips it (the runner already said it). */
+void hegel_antithesis_setup_complete (void);
+
 /* ---- Time zones: zone names, zoned datetimes, zone queries ----
 **
 ** The engine bundles the IANA time zone database (hegel_tzdb_version
