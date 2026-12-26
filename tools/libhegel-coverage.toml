@@ -36,6 +36,7 @@
 # 37 deliberate, 11 gap (multi-threaded generation and observability).
 # 2026-12-20, libhegel 0.53.8 (244 declared): 1 new function,
 # hegel_antithesis_setup_complete, bound: 196 bound, 37 deliberate, 11 gap.
+# 2026-12-25, libhegel 0.53.10: the same 244 functions, nothing to classify.
 
 [[group]]
 name = "settings getters"

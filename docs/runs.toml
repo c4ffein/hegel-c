@@ -1666,3 +1666,194 @@ verdict = "as-expected"
 [[run.result]]
 target = "tests/irl/linux/pins/xarray_pause.conf"
 verdict = "as-expected"
+
+[[run]]
+id = "2026-12-25-scotch-pins-libhegel-0-53-10"
+date = "2026-12-25"
+kind = "pins"
+project = "scotch"
+summary = "every Scotch pin after the libhegel 0.53.8 -> 0.53.10 bump: 9 pins, 16 (pin, state) pairs, all as expected"
+baseline = "2026-12-20-scotch-pins-libhegel-0-53-8"
+hegel_c = "795c3da"
+libhegel = "0.53.10"
+notes = "make test-pin for every (pin, state), four at a time, on 795c3da plus the then-uncommitted bump: Makefile, deps/hegel at libhegel/0.53.10, the exclusive-infinity check dropped from hegel__serve_op (0.53.10 has it), docs. Engine built from the submodule; worktrees fetched afresh. No function added or changed in the ABI. Generation is unchanged: HEGEL_SEED 1-3, 1000 cases of integers in a span, doubles, a float, a bool, a text, a date and a collection print the same values on 0.53.8 and on 0.53.10 (source build and prebuilt). make test-props after it, against the Scotch clone at 275a921 (v7.0.18): 23 green, 1 red. test_graph_part_fixed ran into the 10 s case timeout (still running after 45 s): SCOTCH_graphPartFixed does not return on the input of HEGEL_C_REPRODUCE='1:AXiclYwhDgAACAJlJg3+/7myQTFK4AbhJpgGC0IKPuusN+yMBSjJALc='. Not the bump: that input hangs on 0.53.8 too (3 of 3 on each engine), and seeds 1-3 are green on both. It passes on the 15 pinned Scotch builds here, v7.0.17 (b4801dbf) among them."
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildBase.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archBuildPairing.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/archSubSingle.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/current.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/graphGeomLoadChac.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderCp.conf"
+verdict = "as-expected"
+note = "buggy red, shrunk to MINIMAL nvert=3 nedges=1 edges=[(1,2)]; fixed green"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/hgraphOrderKpDefault.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphMapFmDomnnbr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/scotch/pins/kgraphRefineNoMapping.conf"
+verdict = "as-expected"
+
+[[run]]
+id = "2026-12-25-linux-pins-libhegel-0-53-10"
+date = "2026-12-25"
+kind = "pins"
+project = "linux"
+summary = "every Linux pin after the libhegel 0.53.8 -> 0.53.10 bump: 33 pins, 47 (pin, state) pairs, all as expected"
+baseline = "2026-12-20-linux-pins-libhegel-0-53-8"
+hegel_c = "795c3da"
+libhegel = "0.53.10"
+notes = "Same tree and engine as 2026-12-25-scotch-pins-libhegel-0-53-10, partly at the same time. make test-pin for every (pin, state), five at a time (pins sharing a harness directory one after the other), on worktrees fetched afresh, liburcu 0.15.2-2 from Debian 13. One unseeded run per pair."
+
+[[run.result]]
+target = "tests/irl/linux/pins/asn1.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bch_mod8.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bitmap.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bootconfig_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bql.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/btree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/bunzip2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/glob.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/group_cpus.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ida_find_first_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/idr_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/interval_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/kfifo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/llist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/lzo.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_destroy_walk.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_prealloc.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_store_root.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/maple_tree_rediscovery.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/objagg.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/packing_roundtrip.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/parman.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/plist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/scatterlist.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/sg_split_v2.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/ts_kmp.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xa_store_range.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray.conf"
+verdict = "as-expected"
+
+[[run.result]]
+target = "tests/irl/linux/pins/xarray_pause.conf"
+verdict = "as-expected"

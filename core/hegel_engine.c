@@ -49,7 +49,7 @@ static void * need (void * handle, const char * name, int * ok)
   void * p = dlsym (handle, name);
   if (!p) {
     fprintf (stderr, "hegel-c: libhegel is missing symbol %s (%s) — is it older than "
-             "libhegel 0.53.8, the oldest this hegel-c runs on?\n", name, dlerror ());
+             "libhegel 0.53.10, the oldest this hegel-c runs on?\n", name, dlerror ());
     *ok = 0;
   }
   return p;

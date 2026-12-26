@@ -551,9 +551,9 @@ int hegel_draw_regex (hegel_testcase * tc, const char * pattern,
 ** Health failures, with the engine's message: allow_nan with a finite
 ** bound; HEGEL_ON with two finite bounds; exclusions that leave no value
 ** (min_val == max_val, the two zeros, two neighbouring floats with both
-** excluded); HEGEL_OFF with min_val = INFINITY or max_val = -INFINITY; a
-** NaN bound; min_val > max_val.  And with ours: exclude_min on min_val =
-** INFINITY, exclude_max on max_val = -INFINITY (as hegel-rust's floats ()).
+** excluded, exclude_min on min_val = INFINITY, exclude_max on max_val =
+** -INFINITY); HEGEL_OFF with min_val = INFINITY or max_val = -INFINITY; a
+** NaN bound; min_val > max_val.
 **
 ** Shrinking is the plain draws' within what the options leave: toward the
 ** simplest value allowed (1 in (0, 100]), a finite value before an

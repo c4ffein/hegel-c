@@ -86,16 +86,16 @@ Each waits for a decision, not for work.
 
 - **First tag (v0.1.0), which c4ffein/bugs waits for**: every hegel-c pin is
   a witness there with `ref = "pending"`; with a tag, its PLAN Phase 5 can
-  run them on each new upstream release. The engine pin is libhegel 0.53.8
-  (bumped 2026-12-20), with every Scotch and Linux pin re-run on it (runs
-  `2026-12-20-*-pins-libhegel-0-53-8`). Left: tag, say so in the README,
+  run them on each new upstream release. The engine pin is libhegel 0.53.10
+  (bumped 2026-12-25), with every Scotch and Linux pin re-run on it (runs
+  `2026-12-25-*-pins-libhegel-0-53-10`). Left: tag, say so in the README,
   and point the witnesses at the tag in c4ffein/bugs.
 - **Follow-ups of the 2026-11-12 series** (bool + `hegel_draw_url_alloc`,
   per-case timeout, graph bench row) **and of the libhegel 0.51.1 bump**:
   - Commit `5b87b45` is the per-case timeout but carries the message of
     `6c6dd6c` ("hegel_draw_url_alloc: ..."). It is pushed: rewording it
     rewrites main. Decide, or leave it and let this line be the record.
-- **libhegel coverage.** hegel-c binds 196 of libhegel 0.53.8's 244
+- **libhegel coverage.** hegel-c binds 196 of libhegel 0.53.10's 244
   functions; `tools/libhegel-coverage.toml` lists the 48 others, 37 as
   deliberate (the verbosity and database getters, our own context / label
   / replay, grammar placeholder markers, the stderr callback, the pretty
@@ -200,9 +200,6 @@ Each waits for a decision, not for work.
   The bugs are in c4ffein/bugs; here only what hegel-c does about them:
   - `tests/selftest/test_grammar_shrinks.c` caps `max_size` at 200
     (`bugs:4eca9bea-b93b-4476-8c36-7c1918df7fa7`, libhegel-grammar-shrink-cap).
-  - `hegel__serve_op` refuses `exclude_min` on `+inf` and `exclude_max` on
-    `-inf` itself (`bugs:5180145e-1839-484e-b1fe-8a00805bd87e`,
-    libhegel-float-exclusive-infinity).
   - `tests/selftest/test_temporal_shrink.c` and `test_timezone_shrink.c`
     assert what the engine does today and leave three cases out
     (`bugs:4d333cc6-2794-4f28-a133-ce71d80e7c97`, `bugs:209fb6e7-aeb3-4a5b-8e24-69033a120bbe`,
